@@ -11,6 +11,7 @@ export const Contact = () => {
   const navigate = useNavigate()
   const [searchParams] = useSearchParams()
   const { user } = useAuth()
+  const requestedPlanId = searchParams.get('plano')
   const evaluationIdFromUrl = useMemo(() => getEvaluationIdFromSearchParams(searchParams), [searchParams])
   const [fallbackEvaluationId, setFallbackEvaluationId] = useState(null)
   const [formData, setFormData] = useState({
@@ -34,7 +35,6 @@ export const Contact = () => {
         .select('id')
         .eq('user_id', user.id)
         .eq('status', 'completed')
-        .order('updated_at', { ascending: false })
         .order('created_at', { ascending: false })
         .limit(1)
         .maybeSingle()
@@ -91,6 +91,7 @@ export const Contact = () => {
         telefone: formData.telefone,
         mensagem: formData.mensagem,
         evaluation_id: evaluationId,
+        requested_plan_id: requestedPlanId || null,
       })
       if (error) throw error
       setIsSuccess(true)
@@ -110,10 +111,10 @@ export const Contact = () => {
           
           <div className="mb-12">
             <h1 className="text-4xl md:text-5xl font-black text-slate-800 tracking-tighter mb-4 font-display">
-              Plano de Ação Personalizado
+              {requestedPlanId ? 'Avaliação inicial da mentoria' : 'Plano de Ação Personalizado'}
             </h1>
             <p className="text-lg text-slate-600 font-medium">
-              Preencha o formulário abaixo para solicitar um plano de ação personalizado focado na sua jornada de recuperação.
+              {requestedPlanId ? 'Envie seus dados e conte o que você busca com a mentoria individual.' : 'Preencha o formulário abaixo para solicitar um plano de ação personalizado focado na sua jornada de recuperação.'}
             </p>
           </div>
 
@@ -124,7 +125,7 @@ export const Contact = () => {
               </div>
               <h2 className="text-2xl font-black text-slate-800 mb-3">Solicitação Enviada!</h2>
               <p className="text-slate-600 mb-8">
-                Em breve nossa equipe entrará em contato com você para apresentar seu plano de ação personalizado.
+                {requestedPlanId ? 'Nossa equipe entrará em contato para conversar sobre sua avaliação inicial da mentoria.' : 'Em breve nossa equipe entrará em contato com você para apresentar seu plano de ação personalizado.'}
               </p>
               <button
                 onClick={() => navigate(PATHS.home)}
@@ -195,7 +196,7 @@ export const Contact = () => {
                 {isSubmitting ? (
                   <div className="w-6 h-6 border-4 border-white/20 border-t-white rounded-full animate-spin"></div>
                 ) : (
-                  <>Solicitar Plano de Ação <Send size={20} strokeWidth={3} /></>
+                  <>{requestedPlanId ? 'Solicitar avaliação inicial' : 'Solicitar Plano de Ação'} <Send size={20} strokeWidth={3} /></>
                 )}
               </button>
             </form>

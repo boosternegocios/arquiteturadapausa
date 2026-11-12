@@ -1,9 +1,14 @@
-import React, { useState, useEffect } from 'react'
+import React, { useState, useEffect, useRef } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Sidebar } from '../components/Sidebar'
 import { EvaluationResponseSummary } from '../components/EvaluationResponseSummary'
 import { EvaluationComparisonTable } from '../components/EvaluationComparisonTable'
 import { AdminWebhookManager } from '../components/AdminWebhookManager'
+import { PlanCycleFields } from '../components/PlanCycleFields'
+import { NotebookLibrary } from '../components/NotebookLibrary'
+import { PlanEnrollments } from '../components/PlanEnrollments'
+import { cycleFieldsFromPlan, cyclePayloadFromForm, emptyCycleFields } from '../lib/planCatalog'
+import { planTemplates } from '../lib/planTemplates'
 import { useAuth } from '../contexts/AuthContext'
 import { supabase } from '../lib/supabase'
 import { PATHS } from '../lib/journey'
@@ -23,6 +28,7 @@ import {
   LayoutDashboard,
   Clock3,
   XCircle,
+  Trash2,
   Pencil,
   PauseCircle,
   PlayCircle,
@@ -95,6 +101,7 @@ const getExerciseAdminStatus = (category, data) => {
 }
 
 const emptyPlanForm = {
+  ...emptyCycleFields,
   name: '',
   slug: '',
   description: '',
@@ -128,13 +135,17 @@ const slugify = (value) => (
 
 const getPlanErrorMessage = (error) => {
   const message = error?.message || ''
+  if (error?.code === 'PGRST204' || (message.includes("column of 'plans'") && message.includes('schema cache'))) {
+    return 'O banco de dados ainda não foi atualizado para os novos campos de planos. Aplique a migração dos ciclos no Supabase antes de tentar novamente.'
+  }
   if (message.includes('row-level security')) {
-    return 'O Supabase ainda está bloqueando a criação de planos. Rode a policy de admin no SQL Editor para liberar essa ação.'
+    return 'Sua conta não tem permissão para alterar planos. Verifique as permissões de administração no Supabase.'
   }
   if (message.includes('duplicate key') || message.includes('plans_slug_key')) {
     return 'Já existe um plano com esse nome. Altere o nome do plano para gerar outro identificador.'
   }
-  return message || 'Não foi possível salvar o plano.'
+  if (error instanceof Error && error.name === 'Error' && message) return message
+  return 'Não foi possível concluir a alteração. Tente novamente em instantes.'
 }
 
 const planRequestMatchesEvaluation = (event, evaluationId) => {
@@ -161,7 +172,9 @@ export const AdminDashboard = () => {
   const [planForm, setPlanForm] = useState(emptyPlanForm)
   const [editingPlanId, setEditingPlanId] = useState(null)
   const [planSaving, setPlanSaving] = useState(false)
-  const [planMessage, setPlanMessage] = useState('')
+  const [deletingPlanId, setDeletingPlanId] = useState(null)
+  const [planMessage, setPlanMessage] = useState(null)
+  const planAlertRef = useRef(null)
   const [selectedUser, setSelectedUser] = useState(null)
   const [selectedAdminEvaluationId, setSelectedAdminEvaluationId] = useState(null)
   const [searchQuery, setSearchQuery] = useState('')
@@ -171,6 +184,13 @@ export const AdminDashboard = () => {
   const [usersPerPage, setUsersPerPage] = useState(10)
   const [loading, setLoading] = useState(true)
   const [activeTab, setActiveTab] = useState('habits') // habits, diagnosis, responses, payments
+
+  useEffect(() => {
+    if (adminView !== 'plans' || (planMessage?.type !== 'error' && !planMessage?.reveal)) return
+    const alert = planAlertRef.current
+    alert?.focus({ preventScroll: true })
+    alert?.scrollIntoView({ block: 'start' })
+  }, [adminView, planMessage])
 
   useEffect(() => {
     if (isAdmin === false) {
@@ -456,12 +476,13 @@ export const AdminDashboard = () => {
 
   const handleEditPlan = (plan) => {
     setEditingPlanId(plan.id)
-    setPlanMessage('')
+    setPlanMessage(null)
     setPlanForm({
+      ...cycleFieldsFromPlan(plan),
       name: plan.name || '',
       slug: plan.slug || '',
       description: plan.description || '',
-      evaluation_credits: String(plan.evaluation_credits || 1),
+      evaluation_credits: String(plan.evaluation_credits ?? 1),
       price: String(((plan.amount_cents || 0) / 100).toFixed(2)),
       mercado_pago_title: plan.mercado_pago_title || plan.name || '',
       sort_order: String(plan.sort_order || 1),
@@ -469,14 +490,24 @@ export const AdminDashboard = () => {
     })
   }
 
+  const checkCrisisLinks = async (rules) => {
+    const ids = rules?.crisis || []
+    if (!ids.length) return
+    const { data, error } = await supabase.from('notebook_assets').select('id').in('id', ids).not('asset_url', 'is', null)
+    if (error) throw error
+    if (data.length !== ids.length) throw new Error('Cadastre os links dos cadernos selecionados no Acervo de cadernos antes de ativar este plano.')
+  }
+
   const savePlan = async (event) => {
     event.preventDefault()
     setPlanSaving(true)
-    setPlanMessage('')
+    setPlanMessage(null)
 
     try {
       const amountCents = Math.round(Number(String(planForm.price).replace(',', '.')) * 100)
       const credits = Number(planForm.evaluation_credits)
+      if (planForm.is_active && planForm.evaluation_credits === '') throw new Error('Defina a quantidade de avaliações antes de ativar o plano, inclusive zero se não houver avaliações incluídas.')
+      if (planForm.is_active && credits === 0 && Number(planForm.notebook_count) > 0 && planForm.notebook_start === 'diagnosis') throw new Error('Para aguardar o diagnóstico, inclua pelo menos uma avaliação no ciclo ou escolha o envio do caderno após o pagamento.')
       const sortOrder = Number(planForm.sort_order)
       const nextSortOrder = Math.max(0, ...plans.map(plan => Number(plan.sort_order) || 0)) + 1
       const slug = slugify(planForm.slug || planForm.name)
@@ -484,9 +515,10 @@ export const AdminDashboard = () => {
       if (!planForm.name.trim()) throw new Error('Informe o nome do plano.')
       if (!slug) throw new Error('Informe um slug válido.')
       if (!Number.isFinite(amountCents) || amountCents <= 0) throw new Error('Informe um preço válido.')
-      if (!Number.isFinite(credits) || credits <= 0) throw new Error('Informe a quantidade de avaliações.')
+      if (!Number.isInteger(credits) || credits < 0 || credits > 100) throw new Error('Informe entre 0 e 100 avaliações.')
 
       const payload = {
+        ...cyclePayloadFromForm(planForm),
         name: planForm.name.trim(),
         slug,
         description: planForm.description.trim() || null,
@@ -498,6 +530,8 @@ export const AdminDashboard = () => {
         is_active: planForm.is_active,
       }
 
+      if (payload.is_active) await checkCrisisLinks(payload.notebook_rules)
+
       if (editingPlanId) {
         const { data, error } = await supabase
           .from('plans')
@@ -508,7 +542,7 @@ export const AdminDashboard = () => {
 
         if (error) throw error
         setPlans(prev => prev.map(plan => (plan.id === editingPlanId ? data : plan)))
-        setPlanMessage('Plano atualizado com sucesso.')
+        setPlanMessage({ type: 'success', text: 'Plano atualizado com sucesso.' })
       } else {
         const { data, error } = await supabase
           .from('plans')
@@ -518,21 +552,26 @@ export const AdminDashboard = () => {
 
         if (error) throw error
         setPlans(prev => [...prev, data].sort((a, b) => (a.sort_order || 0) - (b.sort_order || 0)))
-        setPlanMessage('Plano criado com sucesso.')
+        setPlanMessage({ type: 'success', text: 'Plano criado com sucesso.' })
       }
 
       resetPlanForm()
     } catch (error) {
       console.error('Erro ao salvar plano:', error)
-      setPlanMessage(getPlanErrorMessage(error))
+      setPlanMessage({ type: 'error', text: getPlanErrorMessage(error) })
     } finally {
       setPlanSaving(false)
     }
   }
 
   const togglePlanStatus = async (plan) => {
-    setPlanMessage('')
+    setPlanMessage(null)
     try {
+      if (!plan.is_active && plan.notebook_count > 0) {
+        if (!plan.notebook_rules) throw new Error('Edite e salve a trilha de cadernos antes de ativar este plano.')
+        cyclePayloadFromForm({ ...cycleFieldsFromPlan(plan), is_active: true })
+        await checkCrisisLinks(plan.notebook_rules)
+      }
       const { data, error } = await supabase
         .from('plans')
         .update({ is_active: !plan.is_active })
@@ -542,10 +581,37 @@ export const AdminDashboard = () => {
 
       if (error) throw error
       setPlans(prev => prev.map(item => (item.id === plan.id ? data : item)))
-      setPlanMessage(data.is_active ? 'Plano ativado.' : 'Plano pausado.')
+      setPlanMessage({ type: 'success', text: data.is_active ? 'Plano ativado.' : 'Plano pausado.' })
     } catch (error) {
       console.error('Erro ao alterar status do plano:', error)
-      setPlanMessage(getPlanErrorMessage(error))
+      setPlanMessage({ type: 'error', text: getPlanErrorMessage(error) })
+    }
+  }
+
+  const deletePlan = async (plan) => {
+    if (deletingPlanId || planSaving) return
+    if (!window.confirm(`Excluir o plano “${plan.name}”? Esta ação não pode ser desfeita. Para só retirá-lo do catálogo, use Pausar.`)) return
+
+    setDeletingPlanId(plan.id)
+    setPlanMessage(null)
+    try {
+      const { data, error } = await supabase.from('plans').delete().eq('id', plan.id).select('id').maybeSingle()
+      if (error) throw error
+      if (!data) throw new Error('O plano não foi excluído. Confira se ele ainda existe e se sua conta tem permissão para excluí-lo.')
+
+      setPlans(prev => prev.filter(item => item.id !== plan.id))
+      if (editingPlanId === plan.id) resetPlanForm()
+      setPlanMessage({ type: 'success', text: `Plano “${plan.name}” excluído.`, reveal: true })
+    } catch (error) {
+      console.error('Erro ao excluir plano:', error)
+      setPlanMessage({
+        type: 'error',
+        text: error?.code === '23503'
+          ? 'Este plano tem pedidos ou solicitações vinculadas e não pode ser excluído. Pause o plano para retirá-lo do catálogo sem perder o histórico.'
+          : getPlanErrorMessage(error),
+      })
+    } finally {
+      setDeletingPlanId(null)
     }
   }
 
@@ -716,6 +782,7 @@ export const AdminDashboard = () => {
 
     return (
       <div className="space-y-8 animate-fade-in">
+        <PlanEnrollments key={userDetails.user_id} userId={userDetails.user_id} />
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
           <div className="bg-white p-5 rounded-2xl shadow-sm border border-slate-100">
             <p className="text-xs font-bold text-slate-400 uppercase tracking-widest mb-2">Créditos disponíveis</p>
@@ -1042,22 +1109,36 @@ export const AdminDashboard = () => {
 
   const renderPlansManager = () => (
     <div className="bg-slate-50/70 p-6 lg:p-8">
-      <div className="max-w-6xl mx-auto grid grid-cols-1 xl:grid-cols-5 gap-6">
-        <section className="xl:col-span-2 bg-white rounded-2xl border border-slate-100 shadow-sm p-6">
+      <div className="grid grid-cols-1 gap-6">
+        <section className="min-w-0 bg-white rounded-2xl border border-slate-100 shadow-sm p-6">
           <h3 className="text-xl font-black text-slate-800 mb-2">
             {editingPlanId ? 'Editar plano' : 'Novo plano'}
           </h3>
           <p className="text-sm font-medium text-slate-500 mb-6">
-            Defina quantas autoavaliações serão liberadas e o valor cobrado no checkout.
+            Planos, condições de pagamento e benefícios do ciclo.
           </p>
 
-          {planMessage && (
-            <div className="mb-5 rounded-xl bg-slate-50 border border-slate-200 px-4 py-3 text-sm font-bold text-slate-600">
-              {planMessage}
+          {planMessage?.type === 'error' ? (
+            <div ref={planAlertRef} role="alert" tabIndex={-1} className="mb-5 flex scroll-mt-6 items-start gap-3 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800 focus:outline-2 focus:outline-offset-2 focus:outline-red-600">
+              <XCircle size={18} className="mt-0.5 shrink-0" aria-hidden="true" />
+              <div>
+                <p className="font-bold">Não foi possível concluir a alteração do plano</p>
+                <p className="mt-1">{planMessage.text}</p>
+              </div>
+            </div>
+          ) : planMessage && (
+            <div ref={planAlertRef} role="status" tabIndex={-1} className="mb-5 scroll-mt-6 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-bold text-emerald-800">
+              {planMessage.text}
             </div>
           )}
 
           <form onSubmit={savePlan} className="space-y-4">
+            {!editingPlanId && <label className="block text-sm font-bold text-primary">Modelo de plano
+              <select defaultValue="" className="mt-2 w-full rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-sm" onChange={e => {
+                const template = planTemplates.find(p => p.slug === e.target.value)
+                if (template) setPlanForm({ ...template, mercado_pago_title: template.name })
+              }}><option value="" disabled>Escolher modelo</option>{planTemplates.map(p => <option key={p.slug} value={p.slug}>{p.name}</option>)}</select>
+            </label>}
             <div>
               <label className="block text-[10px] font-black uppercase tracking-widest text-slate-400 mb-2">Nome</label>
               <input
@@ -1084,7 +1165,7 @@ export const AdminDashboard = () => {
                 <label className="block text-[10px] font-black uppercase tracking-widest text-slate-400 mb-2">Avaliações</label>
                 <input
                   type="number"
-                  min="1"
+                  min="0"
                   max="100"
                   value={planForm.evaluation_credits}
                   onChange={event => setPlanForm(prev => ({ ...prev, evaluation_credits: event.target.value }))}
@@ -1092,7 +1173,7 @@ export const AdminDashboard = () => {
                 />
               </div>
               <div>
-                <label className="block text-[10px] font-black uppercase tracking-widest text-slate-400 mb-2">Preço R$</label>
+                <label className="block text-[10px] font-black uppercase tracking-widest text-slate-400 mb-2">À vista R$</label>
                 <input
                   value={planForm.price}
                   onChange={event => setPlanForm(prev => ({ ...prev, price: event.target.value }))}
@@ -1102,6 +1183,7 @@ export const AdminDashboard = () => {
               </div>
             </div>
 
+            <PlanCycleFields form={planForm} onChange={setPlanForm} />
             <label className="flex items-center justify-between gap-4 bg-slate-50 border border-slate-200 rounded-xl px-4 py-3 cursor-pointer">
               <span className="text-sm font-black text-slate-700">Plano ativo e visível para compra</span>
               <input
@@ -1118,7 +1200,7 @@ export const AdminDashboard = () => {
             <div className="flex flex-col sm:flex-row gap-3 pt-2">
               <button
                 type="submit"
-                disabled={planSaving}
+                disabled={planSaving || deletingPlanId !== null}
                 className="flex-1 bg-brand-pink hover:bg-[#d84e80] text-white font-black py-3 rounded-xl transition-transform active:scale-95 disabled:opacity-60"
               >
                 {planSaving ? 'Salvando...' : editingPlanId ? 'Salvar alterações' : 'Criar plano'}
@@ -1136,7 +1218,7 @@ export const AdminDashboard = () => {
           </form>
         </section>
 
-        <section className="xl:col-span-3 bg-white rounded-2xl border border-slate-100 shadow-sm p-6">
+        <section className="min-w-0 bg-white rounded-2xl border border-slate-100 shadow-sm p-6">
           <div className="flex items-end justify-between gap-4 mb-6">
             <div>
               <h3 className="text-xl font-black text-slate-800">Planos cadastrados</h3>
@@ -1167,10 +1249,11 @@ export const AdminDashboard = () => {
                     )}
                   </div>
 
-                  <div className="grid w-full shrink-0 grid-cols-2 items-center gap-1.5 lg:w-auto lg:grid-cols-2">
+                  <div className="flex flex-wrap items-center gap-1.5 lg:shrink-0">
                     <button
                       type="button"
                       onClick={() => handleEditPlan(plan)}
+                      disabled={deletingPlanId !== null}
                       className="inline-flex h-8 min-w-0 items-center justify-center gap-1.5 rounded-full border border-slate-200 bg-white px-3 text-[11px] font-black text-slate-600 shadow-sm transition-colors hover:border-brand-pink hover:text-brand-pink"
                     >
                       <Pencil size={13} />
@@ -1179,10 +1262,20 @@ export const AdminDashboard = () => {
                     <button
                       type="button"
                       onClick={() => togglePlanStatus(plan)}
+                      disabled={deletingPlanId !== null}
                       className="inline-flex h-8 min-w-0 items-center justify-center gap-1.5 rounded-full border border-slate-200 bg-white px-3 text-[11px] font-black text-slate-600 shadow-sm transition-colors hover:border-primary hover:text-primary"
                     >
                       {plan.is_active ? <PauseCircle size={13} /> : <PlayCircle size={13} />}
                       {plan.is_active ? 'Pausar' : 'Ativar'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => deletePlan(plan)}
+                      disabled={planSaving || deletingPlanId !== null}
+                      className="inline-flex h-8 items-center justify-center gap-1.5 rounded-lg border border-red-200 bg-white px-3 text-xs font-bold text-red-700 hover:bg-red-50 disabled:opacity-50"
+                    >
+                      <Trash2 size={13} aria-hidden="true" />
+                      {deletingPlanId === plan.id ? 'Excluindo...' : 'Excluir'}
                     </button>
                   </div>
                 </div>
@@ -1190,6 +1283,7 @@ export const AdminDashboard = () => {
             </div>
           )}
         </section>
+        <NotebookLibrary />
       </div>
     </div>
   )

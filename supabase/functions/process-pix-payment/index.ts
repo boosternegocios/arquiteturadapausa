@@ -9,6 +9,7 @@
 // SUPABASE_URL, SUPABASE_ANON_KEY e SUPABASE_SERVICE_ROLE_KEY são injetadas pelo runtime.
 
 import { serve } from "https://deno.land/std@0.208.0/http/server.ts"
+import { releaseOrderCredits } from '../_shared/plan-payments.ts'
 
 const DEFAULT_ALLOWED_ORIGINS = [
   "http://localhost:5173",
@@ -130,7 +131,7 @@ const normalizeStatus = (status: string | null | undefined) => {
 
 const findOrder = async (orderId: string, userId: string) => {
   const response = await supabaseRest(
-    `payment_orders?id=eq.${encodeURIComponent(orderId)}&user_id=eq.${encodeURIComponent(userId)}&select=id,user_id,user_email,status,external_reference,amount_cents,currency,plan_name,credits_purchased,quantity,provider_payment_id,provider_payload&limit=1`,
+    `payment_orders?id=eq.${encodeURIComponent(orderId)}&user_id=eq.${encodeURIComponent(userId)}&select=*&limit=1`,
   )
   if (!response.ok) {
     const details = await response.text().catch(() => "")
@@ -163,7 +164,7 @@ const updateOrderFromPayment = async (order: Record<string, unknown>, payment: R
     ? String(payment.date_approved ?? new Date().toISOString())
     : null
 
-  await supabaseRest(`payment_orders?id=eq.${order.id}`, {
+  const updatedOrder = await supabaseRest(`payment_orders?id=eq.${order.id}`, {
     method: "PATCH",
     headers: { Prefer: "return=minimal" },
     body: JSON.stringify({
@@ -177,26 +178,12 @@ const updateOrderFromPayment = async (order: Record<string, unknown>, payment: R
     }),
   })
 
+  if (!updatedOrder.ok) throw new Error('Não foi possível registrar a confirmação do pagamento.')
   return normalizedStatus
 }
 
 const releaseCredits = async (order: Record<string, unknown>) => {
-  const creditsPurchased = Math.max(1, Math.min(100, Number(order.credits_purchased ?? order.quantity ?? 1)))
-  const credits = Array.from({ length: creditsPurchased }, (_, index) => ({
-    user_id: order.user_id,
-    source_order_id: order.id,
-    source_credit_index: index + 1,
-    credit_type: "evaluation",
-    status: "available",
-  }))
-
-  await supabaseRest("evaluation_credits?on_conflict=source_order_id,source_credit_index", {
-    method: "POST",
-    headers: { Prefer: "resolution=ignore-duplicates,return=minimal" },
-    body: JSON.stringify(credits),
-  })
-
-  return creditsPurchased
+  return releaseOrderCredits(order.id)
 }
 
 serve(async (req) => {
@@ -216,7 +203,9 @@ serve(async (req) => {
 
     const order = await findOrder(orderId, String((user as Record<string, unknown>).id))
     if (!order) return json(req, { error: "Pedido não encontrado." }, 404)
+    if (order.payment_option === 'installments') return json(req, { error: 'Parcelamento disponível somente no cartão.' }, 400)
     if (order.status === "approved") {
+      await releaseCredits(order)
       return json(req, { success: true, order_id: order.id, status: "approved", already_approved: true })
     }
     if (order.status !== "pending") {

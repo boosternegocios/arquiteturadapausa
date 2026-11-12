@@ -13,6 +13,7 @@
 // SUPABASE_URL, SUPABASE_ANON_KEY e SUPABASE_SERVICE_ROLE_KEY são injetadas pelo runtime.
 
 import { serve } from "https://deno.land/std@0.208.0/http/server.ts"
+import { planPaymentTerms } from '../_shared/plan-payments.ts'
 
 const DEFAULT_ALLOWED_ORIGINS = [
   "http://localhost:5173",
@@ -131,7 +132,7 @@ const fetchPlan = async (params: { planId?: string; planSlug?: string }) => {
     : `slug=eq.${encodeURIComponent(params.planSlug ?? "")}`
 
   const response = await supabaseRest(
-    `plans?${filter}&is_active=eq.true&select=id,slug,name,description,evaluation_credits,amount_cents,currency,mercado_pago_title&limit=1`,
+    `plans?${filter}&is_active=eq.true&select=*&limit=1`,
   )
   if (!response.ok) {
     const details = await response.text().catch(() => "")
@@ -183,7 +184,8 @@ serve(async (req) => {
 
     const productType = "evaluation_credit"
     const quantity = 1
-    const amountCents = Number(plan.amount_cents ?? 0)
+    const { amountCents, installmentCount, paymentOption } = planPaymentTerms(plan, payload.payment_option)
+    if (paymentOption === 'installments') return json(req, { error: 'Use o checkout com cartão do sistema para esta condição parcelada.' }, 400)
     const creditQuantity = Number(plan.evaluation_credits ?? 0)
     const accessToken = Deno.env.get("MERCADO_PAGO_ACCESS_TOKEN")
     const mockPayments = Deno.env.get("LOCAL_DEV_MOCK_PAYMENTS") === "true"
@@ -191,7 +193,7 @@ serve(async (req) => {
     if (!Number.isFinite(amountCents) || amountCents <= 0) {
       return json(req, { error: "O plano escolhido está sem preço válido." }, 500)
     }
-    if (!Number.isFinite(creditQuantity) || creditQuantity <= 0) {
+    if (!Number.isInteger(creditQuantity) || creditQuantity < 0 || creditQuantity > 100) {
       return json(req, { error: "O plano escolhido está sem quantidade válida de avaliações." }, 500)
     }
 
@@ -210,6 +212,9 @@ serve(async (req) => {
       plan_slug: plan.slug,
       plan_name: plan.name,
       credits_purchased: creditQuantity,
+      plan_snapshot: plan,
+      payment_option: paymentOption,
+      installment_count: installmentCount,
       product_type: productType,
       quantity,
       amount_cents: amountCents,

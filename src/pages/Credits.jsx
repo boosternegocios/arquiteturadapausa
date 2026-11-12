@@ -2,9 +2,12 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { CheckCircle2, Clock3, Copy, CreditCard, ExternalLink, FileText, QrCode, ShoppingBag, WalletCards, X, XCircle } from 'lucide-react';
 import { Sidebar } from '../components/Sidebar';
+import { PlanCard } from '../components/PlanCard';
+import { PlanEnrollments } from '../components/PlanEnrollments';
+import { PlanRadarIntro } from '../components/PlanRadarIntro';
 import { useAuth } from '../contexts/AuthContext';
 import { supabase } from '../lib/supabase';
-import { getAssessmentPath } from '../lib/journey';
+import { getAssessmentPath, PATHS } from '../lib/journey';
 import { clearLocalJourneyBackups, ensureSignupEvaluationCredit, startPaidEvaluation } from '../lib/evaluationCredits';
 import { buildEvaluationScopedPath } from '../lib/evaluationHistory';
 import { formatEvaluationDate } from '../lib/evaluationHistory';
@@ -145,12 +148,11 @@ export const Credits = () => {
       const result = await fetchCredits();
       const currentOrder = result?.orders?.find(order => order.id === paymentSession.order_id);
       const nextAvailable = result?.summary?.available ?? previousAvailable;
-      const releasedCredits = Number(currentOrder?.credits_purchased) || Math.max(1, nextAvailable - previousAvailable);
 
       if (currentOrder?.status === 'approved' || nextAvailable > previousAvailable) {
         closePaymentSession();
         setCheckoutSuccess(
-          `Pagamento confirmado! ${releasedCredits} crédito${releasedCredits === 1 ? '' : 's'} liberado${releasedCredits === 1 ? '' : 's'} para sua conta.`
+          'Pagamento confirmado! Seu plano foi ativado. As avaliações e os demais benefícios seguem o calendário do ciclo.'
         );
         return;
       }
@@ -199,8 +201,8 @@ export const Credits = () => {
               },
             },
             paymentMethods: {
-              minInstallments: 1,
-              maxInstallments: 12,
+              minInstallments: paymentSession.installment_count || 1,
+              maxInstallments: paymentSession.installment_count || 1,
             },
           },
           callbacks: {
@@ -263,6 +265,7 @@ export const Credits = () => {
   }, [confirmCreditsAndClose, fetchCredits, paymentMethod, paymentSession, unmountPaymentBrick, user?.email]);
 
   const handleCreateCheckout = async (planOrOrder, options = {}) => {
+    if (typeof options === 'string') options = { paymentOption: options };
     setCheckoutLoading(true);
     setCheckoutPlanId(planOrOrder?.id || null);
     setCheckoutError('');
@@ -270,13 +273,13 @@ export const Credits = () => {
     try {
       const session = options.orderId
         ? await createEvaluationPaymentOrder({ orderId: options.orderId })
-        : await createEvaluationPaymentOrder({ planId: planOrOrder?.id });
+        : await createEvaluationPaymentOrder({ planId: planOrOrder?.id, paymentOption: options.paymentOption });
 
       if (!options.orderId && !planOrOrder?.id) throw new Error('Escolha um plano para continuar.');
       if (!session?.public_key || !session?.order_id) {
         throw new Error('Pedido criado sem dados para abrir o checkout transparente.');
       }
-      setPaymentMethod(options.method || 'pix');
+      setPaymentMethod(session.payment_option === 'installments' ? 'card' : options.method || 'pix');
       setPixPayment(null);
       setPaymentError('');
       setPaymentSession(session);
@@ -349,7 +352,7 @@ export const Credits = () => {
                 <p className="text-[10px] font-black uppercase tracking-widest text-primary mb-1">Checkout transparente</p>
                 <h3 className="text-xl md:text-2xl font-black text-slate-800">{paymentSession.plan?.name || 'Plano'}</h3>
                 <p className="text-sm font-bold text-slate-500 mt-1">
-                  {formatPlanPrice(paymentSession.plan)} · {paymentSession.plan?.evaluation_credits || 1} crédito{(paymentSession.plan?.evaluation_credits || 1) === 1 ? '' : 's'}
+                  {formatPlanPrice(paymentSession.plan)} · {paymentSession.installment_count || 1} parcela(s) · {paymentSession.plan?.evaluation_credits ?? 0} avaliações no plano
                 </p>
               </div>
               <button
@@ -374,6 +377,7 @@ export const Credits = () => {
                 <button
                   type="button"
                   onClick={openPixTab}
+                  disabled={paymentSession.payment_option === 'installments'}
                   className={`rounded-xl px-4 py-2.5 text-sm font-black transition-colors ${paymentMethod === 'pix' ? 'bg-white text-brand-pink shadow-sm' : 'text-slate-500 hover:text-slate-800'}`}
                 >
                   Pix
@@ -551,38 +555,15 @@ export const Credits = () => {
                 </div>
               </div>
 
+              <PlanEnrollments userId={user?.id} />
+              <PlanRadarIntro />
               {plans.length === 0 ? (
                 <div className="rounded-2xl border border-dashed border-slate-200 bg-slate-50 p-6 text-sm font-bold text-slate-500">
                   Nenhum plano ativo configurado ainda. Assim que um plano for cadastrado, ele aparece aqui para compra.
                 </div>
               ) : (
                 <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-                  {plans.map((plan) => (
-                    <div key={plan.id} className="rounded-2xl border border-slate-200 bg-white p-5 flex flex-col gap-5">
-                      <div>
-                        <div className="flex items-start justify-between gap-3">
-                          <h4 className="font-black text-slate-800 text-lg">{plan.name}</h4>
-                          <span className="text-base font-black text-primary whitespace-nowrap">{formatPlanPrice(plan)}</span>
-                        </div>
-                        {plan.description && (
-                          <p className="text-sm text-slate-500 font-medium mt-2 leading-relaxed">{plan.description}</p>
-                        )}
-                        <p className="text-xs font-black text-slate-500 mt-4">
-                          {plan.evaluation_credits} autoavaliação{plan.evaluation_credits === 1 ? '' : 'ões'}
-                        </p>
-                      </div>
-
-                      <button
-                        type="button"
-                        onClick={() => handleCreateCheckout(plan)}
-                        disabled={checkoutLoading}
-                        className="bg-[#1f1a1a] hover:bg-black text-white font-bold py-3 px-4 rounded-xl flex items-center justify-center gap-2 transition-transform active:scale-95 disabled:opacity-60 shadow-xl mt-auto"
-                      >
-                        <CreditCard size={18} />
-                        {checkoutLoading && checkoutPlanId === plan.id ? 'Abrindo checkout...' : 'Comprar avaliação'}
-                      </button>
-                    </div>
-                  ))}
+                  {plans.map(plan => <PlanCard key={plan.id} plan={plan} busy={checkoutLoading && checkoutPlanId === plan.id} onPurchase={handleCreateCheckout} onApply={p => navigate(`${PATHS.contact}?plano=${p.id}`)} />)}
                 </div>
               )}
             </section>

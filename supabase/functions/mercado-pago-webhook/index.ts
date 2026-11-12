@@ -10,6 +10,7 @@
 // SUPABASE_URL e SUPABASE_SERVICE_ROLE_KEY são injetadas pelo runtime.
 
 import { serve } from "https://deno.land/std@0.208.0/http/server.ts"
+import { releaseOrderCredits } from '../_shared/plan-payments.ts'
 
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), {
@@ -172,7 +173,7 @@ serve(async (req) => {
       ? String(payment.date_approved ?? new Date().toISOString())
       : null
 
-    await supabaseRest(`payment_orders?id=eq.${order.id}`, {
+    const updatedOrder = await supabaseRest(`payment_orders?id=eq.${order.id}`, {
       method: "PATCH",
       headers: { Prefer: "return=minimal" },
       body: JSON.stringify({
@@ -186,22 +187,11 @@ serve(async (req) => {
       }),
     })
 
-    const creditsPurchased = Math.max(1, Math.min(100, Number(order.credits_purchased ?? order.quantity ?? 1)))
+    if (!updatedOrder.ok) throw new Error('Não foi possível registrar a confirmação do pagamento.')
+    let creditsPurchased = 0
 
     if (normalizedStatus === "approved") {
-      const credits = Array.from({ length: creditsPurchased }, (_, index) => ({
-        user_id: order.user_id,
-        source_order_id: order.id,
-        source_credit_index: index + 1,
-        credit_type: "evaluation",
-        status: "available",
-      }))
-
-      await supabaseRest("evaluation_credits?on_conflict=source_order_id,source_credit_index", {
-        method: "POST",
-        headers: { Prefer: "resolution=ignore-duplicates,return=minimal" },
-        body: JSON.stringify(credits),
-      })
+      creditsPurchased = await releaseOrderCredits(order.id)
     }
 
     return json({

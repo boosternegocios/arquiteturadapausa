@@ -107,7 +107,22 @@ serve(async (req) => {
     }
 
     const body = await req.json().catch(() => ({}))
+    if (body?.retry_notebook_id) {
+      const id = String(body.retry_notebook_id)
+      if (!/^[0-9a-f-]{36}$/i.test(id)) return json(req, { error: 'Entrega inválida.' }, 400)
+      const config = await serviceFetch('automation_webhook_configs?event_type=eq.notebook_due&is_active=eq.true&select=webhook_url')
+      const urls = config?.ok ? await config.json() : []
+      if (!urls[0]?.webhook_url) return json(req, { error: 'Ative o webhook de cadernos antes de tentar novamente.' }, 409)
+      const retry = await serviceFetch(`automation_webhook_deliveries?id=eq.${encodeURIComponent(id)}&event_type=eq.notebook_due&status=eq.failed`, {
+        method: 'PATCH', headers: { 'Content-Type': 'application/json', Prefer: 'return=representation' },
+        body: JSON.stringify({ status: 'pending', scheduled_for: new Date().toISOString(), attempt_count: 0, error_message: null, webhook_url: urls[0].webhook_url }),
+      })
+      if (!retry?.ok || !(await retry.json()).length) return json(req, { error: 'Nenhum envio com falha foi encontrado para tentar novamente.' }, 409)
+      return json(req, { success: true, requeued: true })
+    }
     const limit = Math.min(100, Math.max(1, Number(body?.limit) || 50))
+    const prepared = await serviceFetch('rpc/prepare_plan_benefits', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' })
+    if (!prepared?.ok) throw new Error('Não foi possível preparar os benefícios dos ciclos.')
     const result = await processDueWebhookDeliveries(limit)
     return json(req, { success: true, ...result })
   } catch (error) {

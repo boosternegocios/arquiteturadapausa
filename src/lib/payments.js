@@ -3,7 +3,7 @@ import { supabase } from './supabase'
 export const fetchActivePlans = async () => {
   const { data, error } = await supabase
     .from('plans')
-    .select('id, slug, name, description, evaluation_credits, amount_cents, currency, sort_order')
+    .select('*')
     .eq('is_active', true)
     .order('sort_order', { ascending: true })
     .order('created_at', { ascending: true })
@@ -90,8 +90,9 @@ const invokeSupabaseFunction = async (functionName, body) => {
   return result
 }
 
-export const createEvaluationPaymentOrder = async ({ planId, planSlug, orderId }) => {
+export const createEvaluationPaymentOrder = async ({ planId, planSlug, orderId, paymentOption = 'cash' }) => {
   const body = {
+    payment_option: paymentOption,
     ...(planId ? { plan_id: planId } : {}),
     ...(planSlug ? { plan_slug: planSlug } : {}),
     ...(orderId ? { order_id: orderId } : {}),

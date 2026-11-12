@@ -184,9 +184,11 @@ const hasPlanRequestForEvaluation = async (evaluationId: string) => {
     { method: "GET" },
   )
 
-  if (evaluationResponse?.ok) {
+  if (!evaluationResponse?.ok) throw new Error('Não foi possível consultar a solicitação de plano da avaliação.')
+  if (evaluationResponse.ok) {
     const rows = await evaluationResponse.json().catch(() => [])
     const evaluation = Array.isArray(rows) && rows.length > 0 ? rows[0] as JsonRecord : null
+    if (!evaluation) throw new Error('Autoavaliação não encontrada para verificar a solicitação de plano.')
     if (evaluation?.plan_requested_at || evaluation?.plan_request_id) return true
   }
 
@@ -195,7 +197,7 @@ const hasPlanRequestForEvaluation = async (evaluationId: string) => {
     { method: "GET" },
   )
 
-  if (!requestResponse?.ok) return false
+  if (!requestResponse?.ok) throw new Error('Não foi possível consultar as solicitações de plano.')
   const requestRows = await requestResponse.json().catch(() => [])
   return Array.isArray(requestRows) && requestRows.length > 0
 }
@@ -207,11 +209,9 @@ const getNestedPayload = (delivery: WebhookDelivery) => {
 }
 
 export const processDueWebhookDeliveries = async (limit = 30) => {
-  const now = new Date().toISOString()
-  const response = await serviceFetch(
-    `automation_webhook_deliveries?status=eq.pending&scheduled_for=lte.${encodeURIComponent(now)}&select=*&order=scheduled_for.asc&limit=${limit}`,
-    { method: "GET" },
-  )
+  const response = await serviceFetch('rpc/claim_webhook_deliveries', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ p_limit: limit }),
+  })
 
   if (!response?.ok) {
     const details = await response?.text().catch(() => "")
@@ -228,6 +228,26 @@ export const processDueWebhookDeliveries = async (limit = 30) => {
     const attemptCount = Number(delivery.attempt_count || 0) + 1
 
     try {
+      if (delivery.payload?.enrollment) {
+        const enrollment = delivery.payload.enrollment as JsonRecord
+        const enrollmentResponse = await serviceFetch(`plan_enrollments?id=eq.${encodeURIComponent(String(enrollment.id))}&select=status,order_id&limit=1`)
+        if (!enrollmentResponse?.ok) throw new Error('Não foi possível validar o ciclo.')
+        const enrollments = await enrollmentResponse.json()
+        if (enrollments[0]?.status !== 'active') {
+          skipped += 1
+          await updateDelivery(delivery.id, { status: 'skipped', error_message: 'Ciclo cancelado.', delivered_at: new Date().toISOString() })
+          continue
+        }
+        const evaluation = delivery.payload.evaluation as JsonRecord | undefined
+        const scores = (evaluation?.scores || {}) as JsonRecord
+        const maxima: Record<string, number> = { mental: 80, fisico: 80, emocional: 80, sensorial: 80, social: 80, criativo: 90, espiritual: 50 }
+        const ranked = Object.entries(maxima).filter(([key]) => typeof scores[key] === 'number')
+          .map(([key, max]) => ({ category: key, percent: Math.min(100, Math.max(0, Math.round(Number(scores[key]) / max * 100))) }))
+          .sort((a,b) => b.percent-a.percent)
+        const top = ranked[0]
+        delivery.payload.evaluation = { ...evaluation, primary_fatigue: top?.category || null, tied_fatigues: top ? ranked.filter(item => item.percent === top.percent).map(item => item.category) : [] }
+        delivery.payload.delivery_id = delivery.id
+      }
       if (delivery.event_type === "assessment_draft_stale") {
         const nestedPayload = getNestedPayload(delivery)
         const evaluationId = typeof nestedPayload.evaluation_id === "string" ? nestedPayload.evaluation_id : null
@@ -248,7 +268,8 @@ export const processDueWebhookDeliveries = async (limit = 30) => {
       if (delivery.event_type === "fatigue_assessment_completed") {
         const nestedPayload = getNestedPayload(delivery)
         const evaluationId = typeof nestedPayload.evaluation_id === "string" ? nestedPayload.evaluation_id : null
-        const hasPlanRequest = evaluationId ? await hasPlanRequestForEvaluation(evaluationId) : false
+        if (!evaluationId) throw new Error('Evento de conclusão sem identificação da autoavaliação.')
+        const hasPlanRequest = await hasPlanRequestForEvaluation(evaluationId)
 
         if (hasPlanRequest) {
           skipped += 1
@@ -262,11 +283,20 @@ export const processDueWebhookDeliveries = async (limit = 30) => {
         }
       }
 
+      if (delivery.event_type === 'notebook_due' && delivery.payload.notebook) {
+        const notebook = delivery.payload.notebook as JsonRecord
+        const linkResponse = await serviceFetch(`notebook_assets?id=eq.${encodeURIComponent(String(notebook.id))}&select=asset_url`)
+        if (!linkResponse?.ok) throw new Error('Não foi possível consultar o link do caderno.')
+        const links = await linkResponse.json()
+        delivery.payload.notebook = { ...notebook, asset_url: links[0]?.asset_url || null }
+      }
+
       const webhookResponse = await postWithTimeout(delivery.webhook_url, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
           "X-Arqpausa-Event": delivery.event_type,
+          "X-Idempotency-Key": delivery.event_key || delivery.id,
           ...(secret ? { "X-Webhook-Secret": secret } : {}),
         },
         body: JSON.stringify(delivery.payload),
@@ -277,9 +307,15 @@ export const processDueWebhookDeliveries = async (limit = 30) => {
         throw new Error(`Webhook respondeu ${webhookResponse.status}: ${details.slice(0, 300)}`)
       }
 
+      if (delivery.event_type === 'notebook_due' && delivery.payload.notebook) {
+        const confirmation = await webhookResponse.json().catch(() => null)
+        if (confirmation?.sent !== true) throw new Error('O n8n ainda não confirmou o envio do caderno (sent: true).')
+      }
+
       sent += 1
       await updateDelivery(delivery.id, {
         status: "sent",
+        payload: delivery.payload,
         attempt_count: attemptCount,
         delivered_at: new Date().toISOString(),
         error_message: null,
@@ -288,7 +324,8 @@ export const processDueWebhookDeliveries = async (limit = 30) => {
       failed += 1
       const message = error instanceof Error ? error.message : String(error)
       await updateDelivery(delivery.id, {
-        status: "failed",
+        status: attemptCount < 5 ? 'pending' : 'failed',
+        scheduled_for: new Date(Date.now() + Math.min(3600, 60 * 2 ** attemptCount) * 1000).toISOString(),
         attempt_count: attemptCount,
         error_message: message,
       })

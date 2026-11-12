@@ -1,6 +1,6 @@
 // Edge Function: send-plan-request
 // Recebe os dados do formulário "Plano de Ação" e envia por email via SMTP (Hostinger).
-// Também registra a solicitação na tabela contact_requests (best-effort).
+// Registra a solicitação na tabela contact_requests e agenda as automações.
 //
 // Secrets necessários (configurados no Supabase):
 //   SMTP_HOST      -> servidor SMTP. Hostinger: "smtp.hostinger.com" (ou "smtp.titan.email" se for Titan)
@@ -99,7 +99,7 @@ const dispatchPlanRequestWebhook = async (
   userEmail?: string | null,
   eventKey?: string | null,
 ) => {
-  const eventType = "plan_requested"
+  const eventType = String(eventPayload.event || 'plan_requested')
 
   try {
     const loggedEvent = await logAutomationEvent({
@@ -184,7 +184,22 @@ serve(async (req) => {
     const email = textValue(payload.email, 254).toLowerCase()
     const telefone = textValue(payload.telefone, 30)
     const mensagem = textValue(payload.mensagem, 1000)
-    const evaluationId = uuidValue(payload.evaluation_id)
+    let evaluationId = uuidValue(payload.evaluation_id)
+    const requestedPlanId = uuidValue(payload.requested_plan_id)
+    if (payload.requested_plan_id && !requestedPlanId) return json(req, { error: 'Plano informado é inválido.' }, 400)
+    let requestedPlan: Record<string, unknown> | null = null
+    if (requestedPlanId) {
+      const response = await serviceFetch(`plans?id=eq.${requestedPlanId}&is_active=eq.true&sale_mode=eq.application&select=id,name,slug&limit=1`)
+      if (!response?.ok) throw new Error('Não foi possível validar o plano.')
+      const plans = await response.json()
+      requestedPlan = plans[0] || null
+      if (!requestedPlan) return json(req, { error: 'Plano de mentoria indisponível.' }, 400)
+    }
+    if (!evaluationId && !requestedPlanId && !payload.evaluation_id) {
+      const response = await serviceFetch(`evaluations?user_id=eq.${encodeURIComponent(String(user.id))}&status=eq.completed&select=id&order=created_at.desc&limit=1`)
+      if (!response?.ok) throw new Error('Não foi possível vincular a avaliação.')
+      evaluationId = (await response.json())[0]?.id || null
+    }
 
     const emailOk = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)
     const phoneDigits = telefone.replace(/\D/g, "")
@@ -221,12 +236,7 @@ serve(async (req) => {
     const SMTP_USER = Deno.env.get("SMTP_USER")
     const SMTP_PASSWORD = Deno.env.get("SMTP_PASSWORD")
     const MAIL_TO = Deno.env.get("MAIL_TO") ?? DEFAULT_TO
-    const skipEmailDelivery = Deno.env.get("LOCAL_DEV_SKIP_EMAIL_DELIVERY") === "true"
-
-    if (!skipEmailDelivery && (!SMTP_USER || !SMTP_PASSWORD)) {
-      console.error("Config ausente: SMTP_USER ou SMTP_PASSWORD não definidos.")
-      return json(req, { error: "Configuração de email ausente no servidor." }, 500)
-    }
+    const skipEmailDelivery = Deno.env.get("LOCAL_DEV_SKIP_EMAIL_DELIVERY") === "true" || !SMTP_USER || !SMTP_PASSWORD
 
     const linha = (label: string, valor: string) =>
       `<tr>
@@ -260,7 +270,7 @@ serve(async (req) => {
       `Nome: ${nome}\nE-mail: ${email}\nTelefone: ${telefone}\nMensagem: ${mensagem || "—"}\n`
 
     if (skipEmailDelivery) {
-      console.warn("LOCAL_DEV_SKIP_EMAIL_DELIVERY=true: envio SMTP ignorado para teste local.")
+      console.info('Aviso SMTP desativado; a solicitação segue para registro e automação.')
     } else {
       // Envia o email via SMTP (Hostinger)
       const client = new SMTPClient({
@@ -277,16 +287,18 @@ serve(async (req) => {
           from: `Arquitetura da Pausa <${SMTP_USER}>`,
           to: MAIL_TO,
           replyTo: email,
-          subject: SUBJECT,
+          subject: requestedPlanId ? 'Nova solicitação de avaliação inicial da mentoria' : SUBJECT,
           content: texto,
           html,
         })
+      } catch (emailError) {
+        console.warn('Aviso por email indisponível; a solicitação será registrada para automação.', emailError)
       } finally {
-        await client.close()
+        await client.close().catch(() => {})
       }
     }
 
-    // Registra no banco (best-effort — não falha o envio se der erro)
+    // A mentoria é uma aplicação própria e não solicita o plano personalizado da avaliação.
     let contactRequestId: string | null = null
     const requestedAt = new Date().toISOString()
     try {
@@ -304,6 +316,8 @@ serve(async (req) => {
           body: JSON.stringify({
             user_id: typeof user.id === "string" ? user.id : null,
             evaluation_id: evaluationId,
+            requested_plan_id: requestedPlanId,
+            request_kind: requestedPlanId ? 'mentorship_application' : 'personalized_plan',
             nome,
             email,
             telefone,
@@ -318,10 +332,10 @@ serve(async (req) => {
             : null
         } else {
           const details = await response.text().catch(() => "")
-          console.warn("Falha ao registrar contato no banco:", response.status, details)
+          throw new Error(`Falha ao registrar solicitação: ${response.status} ${details.slice(0,100)}`)
         }
 
-        if (evaluationId) {
+        if (evaluationId && !requestedPlanId) {
           await fetch(`${SUPABASE_URL}/rest/v1/evaluations?id=eq.${encodeURIComponent(evaluationId)}`, {
             method: "PATCH",
             headers: {
@@ -338,18 +352,19 @@ serve(async (req) => {
         }
       }
     } catch (e) {
-      console.warn("Falha ao registrar no banco (ignorado):", e)
+      throw e
     }
 
     const userMetadata = getUserMetadata(user)
     const eventPayload = {
-      event: "plan_requested",
+      event: requestedPlanId ? 'mentorship_application' : 'plan_requested',
+      requested_plan: requestedPlan,
       source: "arq_pausa_app",
       occurred_at: new Date().toISOString(),
       request_id: crypto.randomUUID(),
       evaluation: {
         id: evaluationId,
-        plan_requested_at: evaluationId ? requestedAt : null,
+        plan_requested_at: evaluationId && !requestedPlanId ? requestedAt : null,
       },
       user: {
         id: user.id ?? null,
@@ -379,7 +394,7 @@ serve(async (req) => {
       eventPayload,
       typeof user.id === "string" ? user.id : null,
       typeof user.email === "string" ? user.email : email,
-      evaluationId ? `plan_requested:${evaluationId}` : null,
+      requestedPlanId ? `mentorship_application:${contactRequestId}` : evaluationId ? `plan_requested:${evaluationId}` : null,
     )
 
     return json(req, { success: true })

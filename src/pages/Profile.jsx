@@ -17,6 +17,9 @@ import {
 } from '../lib/evaluationHistory';
 import { clearLocalJourneyBackups, ensureSignupEvaluationCredit, startPaidEvaluation } from '../lib/evaluationCredits';
 import { createEvaluationPaymentOrder, fetchActivePlans, formatPlanPrice, processCardPayment } from '../lib/payments';
+import { PlanCard } from '../components/PlanCard';
+import { PlanEnrollments } from '../components/PlanEnrollments';
+import { PlanRadarIntro } from '../components/PlanRadarIntro';
 import { loadMercadoPagoSdk } from '../lib/mercadoPagoSdk';
 
 const getEvaluationStatusLabel = (status) => {
@@ -312,8 +315,8 @@ export const Profile = () => {
               },
             },
             paymentMethods: {
-              minInstallments: 1,
-              maxInstallments: 12,
+              minInstallments: paymentSession.installment_count || 1,
+              maxInstallments: paymentSession.installment_count || 1,
             },
           },
           callbacks: {
@@ -333,7 +336,7 @@ export const Profile = () => {
                   .then(async (result) => {
                     if (cancelled) return;
                     if (result?.status === 'approved') {
-                      setPaymentStatus('Pagamento aprovado. Crédito liberado na sua conta.');
+                      setPaymentStatus('Pagamento aprovado. Plano ativado; os benefícios seguem o calendário do ciclo.');
                       await fetchEnergy();
                     } else if (result?.status === 'pending') {
                       setPaymentStatus('Pagamento enviado. Assim que o Mercado Pago confirmar, o crédito aparece aqui.');
@@ -379,12 +382,12 @@ export const Profile = () => {
     };
   }, [fetchEnergy, paymentSession, user?.email]);
 
-  const handleCreateCheckout = async (plan) => {
+  const handleCreateCheckout = async (plan, paymentOption = 'cash') => {
     setCheckoutLoading(true);
     setCheckoutPlanId(plan?.id || null);
     try {
       if (!plan?.id) throw new Error('Escolha um plano para continuar.');
-      const session = await createEvaluationPaymentOrder({ planId: plan.id });
+      const session = await createEvaluationPaymentOrder({ planId: plan.id, paymentOption });
       if (!session?.public_key || !session?.order_id) {
         throw new Error('Pedido criado sem dados para abrir o checkout transparente.');
       }
@@ -433,7 +436,7 @@ export const Profile = () => {
                 <p className="text-[10px] font-black uppercase tracking-widest text-primary mb-1">Checkout transparente</p>
                 <h3 className="text-xl md:text-2xl font-black text-slate-800">{paymentSession.plan?.name || 'Plano'}</h3>
                 <p className="text-sm font-bold text-slate-500 mt-1">
-                  {formatPlanPrice(paymentSession.plan)} · {paymentSession.plan?.evaluation_credits || 1} crédito{(paymentSession.plan?.evaluation_credits || 1) === 1 ? '' : 's'}
+                  {formatPlanPrice(paymentSession.plan)} · {paymentSession.installment_count || 1} parcela(s) · {paymentSession.plan?.evaluation_credits ?? 0} avaliações no plano
                 </p>
               </div>
               <button
@@ -651,38 +654,15 @@ export const Profile = () => {
                       </div>
                     </div>
 
+                    <PlanEnrollments userId={user?.id} />
+                    <PlanRadarIntro />
                     {plans.length === 0 ? (
                       <div className="rounded-xl border border-dashed border-slate-200 bg-slate-50 p-4 text-sm font-bold text-slate-500">
                         Nenhum plano ativo configurado ainda.
                       </div>
                     ) : (
                       <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
-                        {plans.map((plan) => (
-                          <div key={plan.id} className="rounded-xl border border-slate-200 bg-white p-4 flex flex-col gap-4">
-                            <div>
-                              <div className="flex items-start justify-between gap-3">
-                                <h4 className="font-black text-slate-800">{plan.name}</h4>
-                                <span className="text-sm font-black text-primary whitespace-nowrap">{formatPlanPrice(plan)}</span>
-                              </div>
-                              {plan.description && (
-                                <p className="text-sm text-slate-500 font-medium mt-2 leading-relaxed">{plan.description}</p>
-                              )}
-                              <p className="text-xs font-black text-slate-500 mt-3">
-                                {plan.evaluation_credits} autoavaliação{plan.evaluation_credits === 1 ? '' : 'ões'}
-                              </p>
-                            </div>
-
-                            <button
-                              type="button"
-                              onClick={() => handleCreateCheckout(plan)}
-                              disabled={checkoutLoading}
-                              className="bg-[#1f1a1a] hover:bg-black text-white font-bold py-3 px-4 rounded-xl flex items-center justify-center gap-2 transition-transform active:scale-95 disabled:opacity-60 shadow-xl mt-auto"
-                            >
-                              <CreditCard size={18} />
-                              {checkoutLoading && checkoutPlanId === plan.id ? 'Criando checkout...' : 'Comprar plano'}
-                            </button>
-                          </div>
-                        ))}
+                        {plans.map(plan => <PlanCard key={plan.id} plan={plan} busy={checkoutLoading && checkoutPlanId === plan.id} onPurchase={handleCreateCheckout} onApply={p => navigate(`${PATHS.contact}?plano=${p.id}`)} />)}
                       </div>
                     )}
                   </div>
@@ -737,9 +717,12 @@ export const Profile = () => {
 
                 {profileTab === 'history' && (
                 <div className="space-y-4">
-                {!historyLoading && evaluations.length > 0 && (
+                {!historyLoading && evaluations.length > 0 && (<>
                   <EvaluationComparisonTable evaluations={evaluations} />
-                )}
+                  {evaluations.some(e => e.status === 'completed') && plans.some(p => p.slug === 'ciclo-trimestral') && (
+                    <button type="button" onClick={() => navigate(PATHS.credits)} className="mt-4 inline-flex max-w-full items-center rounded-lg bg-primary px-4 py-2.5 text-sm font-bold text-white">Conhecer o Ciclo Trimestral</button>
+                  )}
+                </>)}
 
                 <div className="bg-white rounded-[2rem] p-6 md:p-8 shadow-sm">
                   <div className="flex flex-col md:flex-row md:items-end justify-between gap-3 mb-6">

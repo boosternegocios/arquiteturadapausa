@@ -28,6 +28,14 @@ const AUTOMATION_EVENT_OPTIONS = [
     label: 'Plano personalizado solicitado',
     description: 'Dispara quando a pessoa envia o formulário de plano de ação.',
   },
+  { event_type: 'plan_purchased', label: 'Plano adquirido', description: 'Pagamento confirmado e ciclo iniciado.' },
+  { event_type: 'notebook_due', label: 'Envio de caderno temático', description: 'Envia ao n8n o caderno selecionado pela trilha do plano.' },
+  { event_type: 'radar_recalibration_due', label: 'Convite para refazer o Radar de Vitalidade', description: 'Dispara no intervalo de recalibração configurado no plano.' },
+  { event_type: 'kit_fulfillment_due', label: 'Kit físico a enviar', description: 'Organização da entrega do kit físico.' },
+  { event_type: 'individual_session_due', label: 'Sessão individual do ciclo', description: 'Dispara no mês da sessão configurado no plano.' },
+  { event_type: 'group_meeting_due', label: 'Pausa da Estação', description: 'Marco de encontro em grupo do ciclo.' },
+  { event_type: 'plan_cycle_ended', label: 'Ciclo encerrado', description: 'Final da duração contratada.' },
+  { event_type: 'mentorship_application', label: 'Avaliação inicial da mentoria solicitada', description: 'Inscrição no Ciclo Diamante para análise da equipe.' },
 ]
 
 const DELAY_UNITS = [
@@ -191,14 +199,14 @@ export const AdminWebhookManager = () => {
     }
   }
 
-  const processPendingDeliveries = async () => {
+  const processPendingDeliveries = async (retryId = null) => {
     setProcessing(true)
     setMessage('')
     try {
-      const { data, error } = await supabase.functions.invoke('process-automation-webhooks', { body: {} })
+      const { data, error } = await supabase.functions.invoke('process-automation-webhooks', { body: retryId ? { retry_notebook_id: retryId } : {} })
       if (error) throw error
-      setMessage(`Processamento concluído. ${data?.processed || 0} entrega(s) verificadas.`)
       await fetchAutomationData()
+      setMessage(retryId ? 'Envio recolocado na fila.' : `Processamento concluído. ${data?.processed || 0} entrega(s) verificadas.`)
     } catch (error) {
       console.error('Erro ao processar webhooks:', error)
       setMessage(error?.message || 'Não foi possível processar os webhooks pendentes.')
@@ -229,7 +237,7 @@ export const AdminWebhookManager = () => {
             </div>
             <button
               type="button"
-              onClick={processPendingDeliveries}
+              onClick={() => processPendingDeliveries()}
               disabled={processing}
               className="inline-flex items-center justify-center gap-2 rounded-xl bg-brand-pink px-5 py-3 text-xs font-black uppercase tracking-widest text-white shadow-lg shadow-brand-pink/20 disabled:opacity-60"
             >
@@ -361,6 +369,7 @@ export const AdminWebhookManager = () => {
                     <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
                       <div>
                         <p className="font-black text-slate-800">{config?.label || delivery.event_type}</p>
+                        {delivery.payload?.notebook?.title && <p className="mt-1 text-sm font-medium text-primary">{delivery.payload.notebook.title}</p>}
                         <p className="mt-1 text-xs font-bold text-slate-500">
                           Agendado para {formatDateTime(delivery.scheduled_for)}
                           {delivery.delivered_at ? ` · enviado em ${formatDateTime(delivery.delivered_at)}` : ''}
@@ -375,6 +384,9 @@ export const AdminWebhookManager = () => {
                           <Send size={12} />
                           {delivery.attempt_count || 0} tentativa{(delivery.attempt_count || 0) === 1 ? '' : 's'}
                         </span>
+                        {delivery.event_type === 'notebook_due' && delivery.status === 'failed' && (
+                          <button type="button" disabled={processing} onClick={() => processPendingDeliveries(delivery.id)} className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-primary disabled:opacity-50"><RefreshCw size={14} />Tentar novamente</button>
+                        )}
                       </div>
                     </div>
                     {delivery.error_message && (
