@@ -1,3 +1,5 @@
+import { notebookDeliveryAsset } from './notebook-assets.ts'
+
 type JsonRecord = Record<string, unknown>
 
 export type AutomationEventLog = {
@@ -285,10 +287,11 @@ export const processDueWebhookDeliveries = async (limit = 30) => {
 
       if (delivery.event_type === 'notebook_due' && delivery.payload.notebook) {
         const notebook = delivery.payload.notebook as JsonRecord
-        const linkResponse = await serviceFetch(`notebook_assets?id=eq.${encodeURIComponent(String(notebook.id))}&select=asset_url`)
+        const linkResponse = await serviceFetch(`notebook_assets?id=eq.${encodeURIComponent(String(notebook.id))}&select=asset_url,storage_path,file_name`)
         if (!linkResponse?.ok) throw new Error('Não foi possível consultar o link do caderno.')
         const links = await linkResponse.json()
-        delivery.payload.notebook = { ...notebook, asset_url: links[0]?.asset_url || null }
+        if (!links[0]) throw new Error('Caderno não encontrado no acervo.')
+        delivery.payload.notebook = { ...notebook, ...await notebookDeliveryAsset(links[0]) }
       }
 
       const webhookResponse = await postWithTimeout(delivery.webhook_url, {

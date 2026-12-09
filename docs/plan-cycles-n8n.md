@@ -1,6 +1,6 @@
 # Planos e automações dos ciclos
 
-Implementação local de 03/11/2026. Não aplicada em produção.
+Implementação iniciada em 03/11/2026. Migrações e nove Edge Functions publicadas em 09/12/2026 no projeto `noybugsrzlxbzjgstjff`. A versão do site acompanha a branch `main` pelo Vercel. Os quatro planos novos permanecem pausados para revisão.
 
 ## Cadastro
 
@@ -43,11 +43,11 @@ Exemplo de caderno:
 }
 ```
 
-No n8n, escolher o PDF usando `plan.slug`, `benefit.sequence` e `evaluation.primary_fatigue`. O maior cansaço usa percentuais normalizados porque as categorias têm máximos diferentes (80, 90 ou 50 pontos). Empates são enviados em `tied_fatigues`; `primary_fatigue` usa a ordem fixa físico, sensorial, emocional, mental, social, criativo, espiritual. O diagnóstico é o último concluído usando um crédito daquele ciclo, capturado ao agendar o benefício. Com primeiro envio após pagamento, pode não haver diagnóstico: o tema será nulo e o n8n precisa tratar esse caso.
+No contrato atual, a plataforma já escolhe o material e entrega `notebook.id`, `notebook.title` e `notebook.asset_url`. Para PDFs anexados, n8n baixa o arquivo e o inclui no e-mail. O maior cansaço usa percentuais normalizados porque as categorias têm máximos diferentes (80, 90 ou 50 pontos). Empates usam a prioridade Mental, Físico, Emocional, Sensorial, Social, Criativo e Espiritual. O diagnóstico considerado pertence ao ciclo comprado. Veja o guia de trilhas para a seleção dinâmica e o tratamento dos links temporários.
 
 Deduplicar persistentemente por `event_key` antes de enviar email/PDF. O mesmo valor vai em `X-Idempotency-Key`. Há até cinco tentativas com espera crescente e recuperação de processamento interrompido após dez minutos. O destino HTTP pode ter recebido uma tentativa cuja resposta se perdeu, por isso a deduplicação no n8n é necessária. Resposta HTTP 2xx confirma recebimento pelo n8n, não a entrega de email ao destinatário.
 
-Os HTMLs/PDFs e o fluxo n8n não foram fornecidos e não fazem parte destes arquivos. O sistema produz o gatilho; n8n escolhe/obtém o PDF e faz o envio.
+Os materiais reais e os novos fluxos n8n ainda precisam ser cadastrados e testados. O sistema permite anexar PDFs no painel e produz o gatilho com o material escolhido; n8n baixa o PDF e faz o envio.
 
 ## Publicação e validação
 

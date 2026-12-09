@@ -3,9 +3,12 @@ import { BookOpen, CalendarDays } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 import { formatEvaluationDate } from '../lib/evaluationHistory'
 import { NOTEBOOKS } from '../lib/notebooks'
+import { notebookDownloadUrl } from '../lib/notebookFiles'
 
 const CrisisLibrary = ({ enrollmentId }) => {
   const [notebooks, setNotebooks] = useState([])
+  const [openingId, setOpeningId] = useState(null)
+  const [openError, setOpenError] = useState('')
   useEffect(() => {
     let alive = true
     supabase.rpc('get_crisis_notebooks', { p_enrollment_id: enrollmentId }).then(({ data, error }) => {
@@ -14,11 +17,26 @@ const CrisisLibrary = ({ enrollmentId }) => {
     return () => { alive = false }
   }, [enrollmentId])
   if (!notebooks.length) return null
+  const openNotebook = async (notebook) => {
+    const target = window.open('', '_blank')
+    if (target) target.opener = null
+    setOpeningId(notebook.id)
+    setOpenError('')
+    try {
+      const link = await notebookDownloadUrl(supabase, notebook)
+      if (!link || !target) throw new Error('Permita abrir uma nova aba para visualizar o caderno.')
+      target.location.replace(link)
+    } catch (error) {
+      target?.close()
+      setOpenError(error.message)
+    } finally { setOpeningId(null) }
+  }
   return <div className="mt-4 border-t border-primary/15 pt-3">
     <h6 className="text-sm font-bold text-primary">Acervo de Crise</h6>
     <ul className="mt-2 space-y-2 text-sm">{notebooks.map(n => <li key={n.id}>
-      {n.asset_url ? <a className="text-primary underline underline-offset-4" href={n.asset_url} target="_blank" rel="noreferrer">{n.title}</a> : <span className="text-slate-600">{n.title} · Link ainda indisponível</span>}
+      {n.storage_path ? <button type="button" disabled={openingId !== null} onClick={() => openNotebook(n)} className="text-left text-primary underline underline-offset-4 disabled:opacity-60">{openingId === n.id ? 'Abrindo...' : n.title}</button> : n.asset_url ? <a className="text-primary underline underline-offset-4" href={n.asset_url} target="_blank" rel="noreferrer">{n.title}</a> : <span className="text-slate-600">{n.title} · Material ainda indisponível</span>}
     </li>)}</ul>
+    {openError && <p role="alert" className="mt-2 text-sm text-red-700">{openError}</p>}
   </div>
 }
 

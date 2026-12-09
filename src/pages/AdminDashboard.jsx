@@ -493,9 +493,9 @@ export const AdminDashboard = () => {
   const checkCrisisLinks = async (rules) => {
     const ids = rules?.crisis || []
     if (!ids.length) return
-    const { data, error } = await supabase.from('notebook_assets').select('id').in('id', ids).not('asset_url', 'is', null)
+    const { data, error } = await supabase.from('notebook_assets').select('id').in('id', ids).or('asset_url.not.is.null,storage_path.not.is.null')
     if (error) throw error
-    if (data.length !== ids.length) throw new Error('Cadastre os links dos cadernos selecionados no Acervo de cadernos antes de ativar este plano.')
+    if (data.length !== ids.length) throw new Error('Anexe os PDFs ou cadastre os links dos cadernos do Acervo de Crise antes de ativar este plano.')
   }
 
   const savePlan = async (event) => {
