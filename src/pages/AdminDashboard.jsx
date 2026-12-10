@@ -6,6 +6,7 @@ import { EvaluationComparisonTable } from '../components/EvaluationComparisonTab
 import { AdminWebhookManager } from '../components/AdminWebhookManager'
 import { PlanCycleFields } from '../components/PlanCycleFields'
 import { NotebookLibrary } from '../components/NotebookLibrary'
+import { PlanWebhookTest } from '../components/PlanWebhookTest'
 import { PlanEnrollments } from '../components/PlanEnrollments'
 import { cycleFieldsFromPlan, cyclePayloadFromForm, emptyCycleFields } from '../lib/planCatalog'
 import { planTemplates } from '../lib/planTemplates'
@@ -1250,6 +1251,7 @@ export const AdminDashboard = () => {
                   </div>
 
                   <div className="flex flex-wrap items-center gap-1.5 lg:shrink-0">
+                    <PlanWebhookTest plan={plan} />
                     <button
                       type="button"
                       onClick={() => handleEditPlan(plan)}

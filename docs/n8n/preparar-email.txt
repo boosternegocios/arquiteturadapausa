@@ -1,0 +1,39 @@
+// Cole em um nó Code do n8n chamado exatamente: Preparar e-mail
+// Mode: Run Once for All Items. Este código não envia e-mails.
+const b = $json.body || $json;
+const key = b.event_key || $json.headers?.['x-idempotency-key'] || b.request_id;
+if (!key || !b.user?.email) throw new Error('Webhook sem identificador ou e-mail de destino.');
+const base = 'https://app.arquiteturadapausa.com';
+const texts = {
+  user_registered: ['Bem-vinda à Arquitetura da Pausa', 'Sua conta foi criada. Acesse sua jornada e comece sua autoavaliação.', 'Acessar minha jornada', '/autoavaliacao'],
+  fatigue_assessment_started: ['Sua autoavaliação começou', 'Você já deu o primeiro passo. Suas respostas ficam salvas para continuar quando precisar.', 'Continuar pelo histórico', '/perfil'],
+  assessment_draft_stale: ['Sua pausa pode continuar de onde parou', 'Sua autoavaliação ainda está em andamento. No seu perfil, encontre a avaliação e clique em Continuar.', 'Continuar minha avaliação', '/perfil'],
+  fatigue_assessment_completed: ['Vamos transformar seu diagnóstico em um plano?', 'Você concluiu sua autoavaliação e ainda pode solicitar seu plano personalizado.', 'Solicitar meu plano', '/plano-de-acao'],
+  plan_requested: ['Recebemos sua solicitação de plano', 'Sua solicitação de plano personalizado foi recebida. Nossa equipe dará continuidade ao atendimento.', 'Acessar meu perfil', '/perfil'],
+  plan_purchased: ['Seu plano foi confirmado', 'O pagamento do seu plano foi confirmado. Acompanhe as avaliações e os benefícios disponíveis na sua conta.', 'Ver meus créditos e planos', '/creditos'],
+  notebook_due: ['Seu Caderno de Prática Chegou', 'Seu caderno está anexado a este e-mail. Reserve um momento para consultar o material e praticar.', 'Acessar minha jornada', '/perfil'],
+  radar_recalibration_due: ['É hora de recalibrar seu radar', 'Uma nova etapa da sua jornada está disponível. Acesse sua conta para iniciar a próxima autoavaliação.', 'Ver minhas avaliações disponíveis', '/creditos'],
+  kit_fulfillment_due: ['Seu kit está em preparação', 'A etapa do seu kit físico começou. Nossa equipe organizará os dados necessários para a entrega.', 'Acessar minha conta', '/perfil'],
+  individual_session_due: ['Chegou o mês da sua sessão individual', 'Seu ciclo chegou à etapa da sessão individual. Entre em contato com a equipe para combinar o agendamento.', 'Acessar minha conta', '/perfil'],
+  group_meeting_due: ['Sua próxima Pausa da Estação', 'Seu ciclo chegou a uma nova etapa dos encontros em grupo. A equipe informará a data e o acesso ao encontro.', 'Acompanhar meu ciclo', '/perfil'],
+  plan_cycle_ended: ['Seu ciclo chegou ao fim', 'Revisite sua evolução e os compromissos registrados no seu perfil. Você também pode conhecer os planos disponíveis para continuar.', 'Consultar meu histórico', '/perfil'],
+  mentorship_application: ['Recebemos sua solicitação para o Ciclo Diamante', 'Sua solicitação de avaliação inicial da mentoria foi recebida. A equipe entrará em contato para os próximos passos.', 'Acessar minha conta', '/perfil'],
+};
+const template = texts[b.event];
+if (!template) throw new Error('Evento de e-mail não configurado: ' + b.event);
+if (b.event === 'notebook_due' && !b.notebook?.asset_url) throw new Error('Caderno sem endereço do PDF.');
+const escape = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+let link = base + template[3];
+const evaluationId = b.payload?.evaluation_id;
+if (b.event === 'fatigue_assessment_completed' && evaluationId) link += '?avaliacao=' + encodeURIComponent(evaluationId);
+const subject = (b.is_test ? '[TESTE] ' : '') + template[0];
+const name = b.user.name ? 'Olá, ' + escape(b.user.name) + '!' : 'Olá!';
+const html = '<div style="font-family:Arial,sans-serif;background:#f8f4e9;padding:28px;color:#004b4c">'
+  + '<h2 style="margin-top:0">Arquitetura da Pausa</h2><p>' + name + '</p><h3>' + escape(template[0]) + '</h3>'
+  + '<p style="line-height:1.6">' + escape(template[1]) + '</p>'
+  + (b.plan?.name ? '<p><strong>Plano:</strong> ' + escape(b.plan.name) + '</p>' : '')
+  + (b.notebook?.title ? '<p><strong>Caderno:</strong> ' + escape(b.notebook.title) + '</p>' : '')
+  + '<p style="margin:28px 0"><a style="background:#004b4c;color:white;padding:14px 20px;border-radius:8px;text-decoration:none" href="' + escape(link) + '">' + escape(template[2]) + '</a></p>'
+  + (b.is_test ? '<p style="font-size:12px;color:#666">Mensagem de teste solicitada pelo painel administrativo.</p>' : '')
+  + '</div>';
+return [{ json: { ...b, event_key:key, recipient:b.user.email, subject, html } }];

@@ -7,3 +7,6 @@ verify_jwt = false
 # Preserva a configuração já existente em produção.
 [functions.mercado-pago-webhook]
 verify_jwt = false
+
+[functions.test-plan-webhook]
+verify_jwt = true

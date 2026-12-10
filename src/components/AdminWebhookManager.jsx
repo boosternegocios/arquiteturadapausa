@@ -369,6 +369,7 @@ export const AdminWebhookManager = () => {
                     <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
                       <div>
                         <p className="font-black text-slate-800">{config?.label || delivery.event_type}</p>
+                        {delivery.payload?.is_test && <p className="mt-1 text-xs font-bold text-brand-pink">Teste · {delivery.payload?.user?.email}</p>}
                         {delivery.payload?.notebook?.title && <p className="mt-1 text-sm font-medium text-primary">{delivery.payload.notebook.title}</p>}
                         <p className="mt-1 text-xs font-bold text-slate-500">
                           Agendado para {formatDateTime(delivery.scheduled_for)}
@@ -384,7 +385,7 @@ export const AdminWebhookManager = () => {
                           <Send size={12} />
                           {delivery.attempt_count || 0} tentativa{(delivery.attempt_count || 0) === 1 ? '' : 's'}
                         </span>
-                        {delivery.event_type === 'notebook_due' && delivery.status === 'failed' && (
+                        {delivery.event_type === 'notebook_due' && delivery.status === 'failed' && !delivery.payload?.is_test && (
                           <button type="button" disabled={processing} onClick={() => processPendingDeliveries(delivery.id)} className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-primary disabled:opacity-50"><RefreshCw size={14} />Tentar novamente</button>
                         )}
                       </div>
