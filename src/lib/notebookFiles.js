@@ -32,3 +32,22 @@ export async function notebookDownloadUrl(client, asset) {
   if (error || !data?.signedUrl) throw new Error('Não foi possível abrir o PDF agora.')
   return data.signedUrl
 }
+
+export async function removeNotebookAttachment(client, asset) {
+  let query = client.from('notebook_assets').update({
+    asset_url: null, storage_path: null, file_name: null, file_size: null,
+  }).eq('id', asset.id)
+  // Do not clear a replacement saved by another administrator in the meantime.
+  query = asset.storage_path
+    ? query.eq('storage_path', asset.storage_path)
+    : query.is('storage_path', null).eq('asset_url', asset.asset_url)
+  const { data, error } = await query.select(NOTEBOOK_ASSET_FIELDS).single()
+  if (error || !data) throw new Error('Não foi possível excluir o anexo. Atualize a lista e tente novamente.', { cause: error })
+  if (!asset.storage_path) return { asset: data, storageError: null }
+  try {
+    const { error: storageError } = await client.storage.from(NOTEBOOK_BUCKET).remove([asset.storage_path])
+    return { asset: data, storageError: storageError || null }
+  } catch (storageError) {
+    return { asset: data, storageError }
+  }
+}

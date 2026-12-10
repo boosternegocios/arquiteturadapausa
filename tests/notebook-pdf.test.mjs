@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { PGlite } from '@electric-sql/pglite'
-import { NOTEBOOK_FILE_LIMIT, saveNotebookPdf, validateNotebookPdf } from '../src/lib/notebookFiles.js'
+import { NOTEBOOK_FILE_LIMIT, removeNotebookAttachment, saveNotebookPdf, validateNotebookPdf } from '../src/lib/notebookFiles.js'
 import { notebookDeliveryAsset } from '../supabase/functions/_shared/notebook-assets.ts'
 
 test('PDF upload rejects fake/large files and preserves previous attachment on metadata failure', async () => {
@@ -30,6 +30,35 @@ test('PDF upload rejects fake/large files and preserves previous attachment on m
   await assert.rejects(saveNotebookPdf(client,1,pdf), /anterior foi mantido/)
   assert.deepEqual(removed, [uploaded[1].path])
   assert.notEqual(uploaded[0].path,uploaded[1].path)
+})
+
+test('attachment deletion is conditional and only deletes the detached file; cleanup failures are reported', async () => {
+  const asset={id:2,storage_path:'2/example.pdf',file_name:'example.pdf',file_size:100}
+  const removed=[],filters=[]
+  let databaseError=false,storageError=false
+  const client={
+    from:()=>({update:patch=>{
+      assert.deepEqual(patch,{asset_url:null,storage_path:null,file_name:null,file_size:null})
+      const query={eq:(key,value)=>{filters.push([key,value]);return query},is:(key,value)=>{filters.push([key,value]);return query},select:()=>({single:async()=>databaseError?{error:new Error('changed')}:{data:{id:2,...patch}}})}
+      return query
+    }}),
+    storage:{from:()=>({remove:async paths=>{removed.push(...paths);return {error:storageError?new Error('Storage failed'):null}}})},
+  }
+  databaseError=true
+  await assert.rejects(removeNotebookAttachment(client,asset),/Atualize a lista/)
+  assert.equal(removed.length,0)
+  databaseError=false
+  const result=await removeNotebookAttachment(client,asset)
+  assert.equal(result.asset.storage_path,null)
+  assert.deepEqual(removed,['2/example.pdf'])
+  assert.ok(filters.some(([key,value])=>key==='storage_path'&&value===asset.storage_path))
+  storageError=true
+  const incomplete=await removeNotebookAttachment(client,asset)
+  assert.ok(incomplete.storageError)
+  assert.equal(incomplete.asset.storage_path,null)
+  const count=removed.length
+  await removeNotebookAttachment(client,{id:2,asset_url:'https://example.invalid/file.pdf'})
+  assert.equal(removed.length,count)
 })
 
 test('PDF email payload gets a fresh private download URL and signing errors stop delivery', async () => {
@@ -96,6 +125,8 @@ test('private PDF storage permits admins and entitled crisis owners, blocks othe
     await db.query("INSERT INTO storage.objects(bucket_id,name) VALUES('notebook-files','2/00000000-0000-4000-8000-000000000002.pdf')")
     assert.equal((await db.query('SELECT * FROM storage.objects')).rows.length,2)
     assert.equal((await db.query("DELETE FROM storage.objects WHERE name=$1 RETURNING name",[path])).rows.length,0)
+    await db.exec('UPDATE notebook_assets SET storage_path=NULL,file_name=NULL,file_size=NULL WHERE id=1')
+    assert.equal((await db.query("DELETE FROM storage.objects WHERE name=$1 RETURNING name",[path])).rows.length,1)
     await db.exec('RESET ROLE; UPDATE plan_enrollments SET status=\'cancelled\'; SET ROLE authenticated;')
     await db.exec("SELECT set_config('request.jwt.claim.email','owner@example.com',false)")
     assert.equal((await db.query('SELECT * FROM storage.objects')).rows.length,0)
