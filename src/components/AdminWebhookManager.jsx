@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react'
+import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { BellRing, CheckCircle, Clock3, Link2, RefreshCw, Save, Send, Timer, Webhook, XCircle } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 
@@ -89,7 +89,10 @@ export const AdminWebhookManager = () => {
   const [configs, setConfigs] = useState([])
   const [deliveries, setDeliveries] = useState([])
   const [loading, setLoading] = useState(true)
-  const [savingType, setSavingType] = useState(null)
+  const [savingTypes, setSavingTypes] = useState({})
+  const [statusFeedback, setStatusFeedback] = useState({})
+  const savingEvents = useRef(new Set())
+  const savedConfigs = useRef({})
   const [processing, setProcessing] = useState(false)
   const [message, setMessage] = useState('')
 
@@ -111,6 +114,7 @@ export const AdminWebhookManager = () => {
         .order('created_at', { ascending: true })
 
       if (configError) throw configError
+      savedConfigs.current = Object.fromEntries((configRows || []).map(config => [config.event_type, config]))
 
       const mergedConfigs = AUTOMATION_EVENT_OPTIONS.map((event, index) => {
         const saved = (configRows || []).find(config => config.event_type === event.event_type)
@@ -158,9 +162,11 @@ export const AdminWebhookManager = () => {
 
   const saveConfig = async (eventType) => {
     const config = configByType[eventType]
-    if (!config) return
+    if (!config || savingEvents.current.has(eventType)) return
 
-    setSavingType(eventType)
+    savingEvents.current.add(eventType)
+    setSavingTypes(prev => ({ ...prev, [eventType]: true }))
+    setStatusFeedback(prev => ({ ...prev, [eventType]: null }))
     setMessage('')
     try {
       if (config.is_active && !String(config.webhook_url || '').trim()) {
@@ -184,6 +190,7 @@ export const AdminWebhookManager = () => {
         .single()
 
       if (error) throw error
+      savedConfigs.current[eventType] = data
 
       setConfigs(prev => prev.map(item => (
         item.event_type === eventType
@@ -195,7 +202,54 @@ export const AdminWebhookManager = () => {
       console.error('Erro ao salvar webhook:', error)
       setMessage(error?.message || 'Não foi possível salvar este webhook.')
     } finally {
-      setSavingType(null)
+      savingEvents.current.delete(eventType)
+      setSavingTypes(prev => ({ ...prev, [eventType]: false }))
+    }
+  }
+
+  const toggleStatus = async (eventType) => {
+    const config = configByType[eventType]
+    if (!config || savingEvents.current.has(eventType) || processing) return
+
+    const previousStatus = Boolean(config.is_active)
+    const nextStatus = !previousStatus
+    const saved = savedConfigs.current[eventType]
+    if (!saved || (nextStatus && !String(saved.webhook_url || '').trim())) {
+      setStatusFeedback(prev => ({ ...prev, [eventType]: {
+        error: true,
+        text: 'Salve a URL do webhook antes de ativar este gatilho.',
+      } }))
+      return
+    }
+
+    savingEvents.current.add(eventType)
+    setSavingTypes(prev => ({ ...prev, [eventType]: true }))
+    setStatusFeedback(prev => ({ ...prev, [eventType]: null }))
+    updateConfig(eventType, { is_active: nextStatus })
+    try {
+      const { data, error } = await supabase
+        .from('automation_webhook_configs')
+        .update({ is_active: nextStatus })
+        .eq('event_type', eventType)
+        .select()
+        .single()
+      if (error) throw error
+
+      savedConfigs.current[eventType] = data
+      updateConfig(eventType, { is_active: data.is_active })
+      setStatusFeedback(prev => ({ ...prev, [eventType]: {
+        error: false,
+        text: data.is_active ? 'Ativado e salvo.' : 'Desativado e salvo.',
+      } }))
+    } catch (error) {
+      updateConfig(eventType, { is_active: previousStatus })
+      setStatusFeedback(prev => ({ ...prev, [eventType]: {
+        error: true,
+        text: `Não foi possível salvar o status. ${error?.message || 'Tente novamente.'}`,
+      } }))
+    } finally {
+      savingEvents.current.delete(eventType)
+      setSavingTypes(prev => ({ ...prev, [eventType]: false }))
     }
   }
 
@@ -238,7 +292,7 @@ export const AdminWebhookManager = () => {
             <button
               type="button"
               onClick={() => processPendingDeliveries()}
-              disabled={processing}
+              disabled={processing || Object.values(savingTypes).some(Boolean)}
               className="inline-flex items-center justify-center gap-2 rounded-xl bg-brand-pink px-5 py-3 text-xs font-black uppercase tracking-widest text-white shadow-lg shadow-brand-pink/20 disabled:opacity-60"
             >
               <RefreshCw size={16} className={processing ? 'animate-spin' : ''} />
@@ -256,7 +310,8 @@ export const AdminWebhookManager = () => {
         <section className="grid grid-cols-1 xl:grid-cols-2 gap-4">
           {AUTOMATION_EVENT_OPTIONS.map(event => {
             const config = configByType[event.event_type] || getDefaultConfig(event)
-            const isSaving = savingType === event.event_type
+            const isSaving = Boolean(savingTypes[event.event_type])
+            const feedback = statusFeedback[event.event_type]
             return (
               <div key={event.event_type} className="min-w-0 rounded-2xl border border-slate-100 bg-white p-5 shadow-sm">
                 <div className="mb-5 flex flex-col items-start justify-between gap-3 sm:flex-row sm:gap-4">
@@ -274,16 +329,23 @@ export const AdminWebhookManager = () => {
                     role="switch"
                     aria-label={`Ativação do webhook ${event.label}`}
                     aria-checked={Boolean(config.is_active)}
-                    disabled={isSaving}
-                    onClick={() => updateConfig(event.event_type, { is_active: !config.is_active })}
+                    aria-busy={isSaving}
+                    disabled={isSaving || processing}
+                    onClick={() => toggleStatus(event.event_type)}
                     className="inline-flex min-h-11 shrink-0 items-center gap-2 rounded-lg px-1 text-[10px] font-black uppercase tracking-widest focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-pink focus-visible:ring-offset-2 disabled:opacity-60"
                   >
                     <span aria-hidden="true" className={`relative h-6 w-11 rounded-full transition-colors motion-reduce:transition-none ${config.is_active ? 'bg-brand-pink' : 'bg-slate-300'}`}>
                       <span className={`absolute left-0.5 top-0.5 h-5 w-5 rounded-full bg-white shadow-sm transition-transform motion-reduce:transition-none ${config.is_active ? 'translate-x-5' : 'translate-x-0'}`} />
                     </span>
-                    <span className={config.is_active ? 'text-brand-pink' : 'text-slate-500'}>{config.is_active ? 'Ativo' : 'Inativo'}</span>
+                    <span className={config.is_active ? 'text-brand-pink' : 'text-slate-500'}>{isSaving ? 'Salvando...' : config.is_active ? 'Ativo' : 'Inativo'}</span>
                   </button>
                 </div>
+
+                {feedback && (
+                  <p role={feedback.error ? 'alert' : 'status'} className={`mb-4 rounded-lg px-3 py-2 text-sm font-bold ${feedback.error ? 'bg-red-50 text-red-700' : 'bg-emerald-50 text-emerald-700'}`}>
+                    {feedback.text}
+                  </p>
+                )}
 
                 <div className="space-y-4">
                   <label className="block">
@@ -334,7 +396,7 @@ export const AdminWebhookManager = () => {
                     className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-slate-900 px-4 py-3 text-xs font-black uppercase tracking-widest text-white hover:bg-black disabled:opacity-60"
                   >
                     <Save size={15} />
-                    {isSaving ? 'Salvando...' : 'Salvar webhook'}
+                    {isSaving ? 'Salvando...' : 'Salvar URL e atraso'}
                   </button>
                 </div>
               </div>
