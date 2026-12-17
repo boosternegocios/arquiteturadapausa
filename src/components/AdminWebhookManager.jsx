@@ -436,7 +436,7 @@ export const AdminWebhookManager = () => {
                     <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
                       <div>
                         <p className="font-black text-slate-800">{config?.label || delivery.event_type}</p>
-                        {delivery.payload?.is_test && <p className="mt-1 text-xs font-bold text-brand-pink">Teste · {delivery.payload?.user?.email}</p>}
+                        {delivery.payload?.is_test && <p className="mt-1 text-xs font-bold text-brand-pink">{delivery.payload?.source==='admin_scheduled_plan_test'?`Teste automático ${delivery.payload.test.sequence}/${delivery.payload.test.total}`:'Teste'} · {delivery.payload?.user?.email}</p>}
                         {delivery.payload?.notebook?.title && <p className="mt-1 text-sm font-medium text-primary">{delivery.payload.notebook.title}</p>}
                         <p className="mt-1 text-xs font-bold text-slate-500">
                           Agendado para {formatDateTime(delivery.scheduled_for)}

@@ -38,6 +38,11 @@ export async function runPlanWebhookTest(body: Row, admin: Row) {
   let target: URL
   try { target = new URL(config?.webhook_url) } catch { throw new PlanTestError('Cadastre e salve a URL de produção deste gatilho em Admin → Webhooks antes de testar.') }
   if (target.protocol !== 'https:' || target.username || target.password || /\/webhook-test(?:\/|$)/i.test(target.pathname)) throw new PlanTestError('Use uma URL HTTPS de produção do n8n, sem /webhook-test/.')
+  if (body.test_mode === 'scheduled_cycle') {
+    if (event !== 'notebook_due' || Number(plan.notebook_count) < 3) throw new PlanTestError('O ciclo automático precisa de um plano com pelo menos três cadernos.')
+    return scheduleNotebookTest(body, admin, plan, config, target, email)
+  }
+  if (body.test_mode && body.test_mode !== 'immediate') throw new PlanTestError('Modo de teste inválido.')
 
   const now = new Date().toISOString()
   const key = `test:${crypto.randomUUID()}`
@@ -95,4 +100,70 @@ export async function runPlanWebhookTest(body: Row, admin: Row) {
   }).catch(()=>null)
   if (!success) throw new PlanTestError(failure, 502)
   return { success:true,event_key:key,logged:Boolean(logged?.ok),message:`O n8n confirmou o envio de teste para ${email}.${logged?.ok?'':' Não foi possível registrar o teste no histórico.'}` }
+}
+
+// A disposable test cycle uses the real durable delivery queue and minute cron.
+// It has no payment order, enrollment, credits or customer evaluation.
+async function scheduleNotebookTest(body: Row, admin: Row, plan: Row, config: Row, target: URL, email: string) {
+  const cycle = String(body.test_cycle_id || '')
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(cycle)) throw new PlanTestError('Identificador do ciclo de teste inválido.')
+  const prefix = `test-cycle:${cycle}:`
+  const existingPath = `automation_webhook_deliveries?config_id=eq.${config.id}&event_key=like.${encodeURIComponent(prefix + '*')}&select=id,status,scheduled_for,payload&order=scheduled_for.asc`
+  const summarize = (records: Row[]) => ({
+    success: true, scheduled: true, cycle_id: cycle,
+    schedule: records.map(item => ({ sequence: item.payload.test.sequence, notebook_id: item.payload.notebook.id,
+      title: item.payload.notebook.title, scheduled_for: item.scheduled_for, status: item.status })),
+    message: `Ciclo de teste agendado para ${email}: três cadernos, com intervalo de dois minutos. Acompanhe os horários e as confirmações em Webhooks → Últimos envios.`,
+  })
+  const existing = await rows(existingPath)
+  if (existing.length) {
+    if (existing.length !== 3 || existing.some((item: Row) => item.payload?.test?.requested_by !== admin.id || item.payload?.user?.email !== email || item.payload?.plan?.id !== plan.id)) {
+      throw new PlanTestError('Este identificador já pertence a outro teste.', 409)
+    }
+    return summarize(existing)
+  }
+  const pending = await rows(`automation_webhook_deliveries?payload->>source=eq.admin_scheduled_plan_test&payload->test->>requested_by=eq.${encodeURIComponent(admin.id)}&status=in.(pending,processing)&select=id&limit=1`)
+  if (pending.length) throw new PlanTestError('Já existe um ciclo de teste automático em andamento. Aguarde a conclusão em Webhooks → Últimos envios.', 409)
+
+  const maxima: Row = { mental:80, fisico:80, emocional:80, sensorial:80, social:80, criativo:90, espiritual:50 }
+  const fatigue = String(body.fatigue || 'mental')
+  if (!Object.hasOwn(maxima, fatigue)) throw new PlanTestError('Escolha um cansaço válido.')
+  const scores = Object.fromEntries(Object.entries(maxima).map(([key, max]) => [key, key === fatigue ? max : Math.round(Number(max) / 4)]))
+  const reserved: number[] = []
+  const notebooks: Row[] = []
+  for (let slot = 1; slot <= 3; slot++) {
+    const response = await serviceFetch('rpc/choose_plan_notebook', { method:'POST', headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({rules:plan.notebook_rules,slot_number:slot,scores,reserved}) })
+    if (!response?.ok) throw new PlanTestError('Não foi possível preparar a trilha do teste.', 500)
+    const id = Number(await response.json())
+    if (!id || reserved.includes(id)) throw new PlanTestError('A trilha não possui três cadernos diferentes disponíveis.')
+    const asset = (await rows(`notebook_assets?id=eq.${id}&select=*&limit=1`))[0]
+    if (!asset || (!asset.storage_path && !asset.asset_url)) throw new PlanTestError(`Anexe o PDF do envio ${slot} antes de agendar o teste.`)
+    reserved.push(id)
+    notebooks.push({id, title:asset.title})
+  }
+  const start = Date.now()
+  const deliveries = notebooks.map((notebook, index) => {
+    const sequence = index + 1
+    const due = new Date(start + sequence * 120000).toISOString()
+    const key = prefix + sequence
+    return { config_id:config.id, event_type:'notebook_due', event_key:key, webhook_url:target.href,
+      status:'pending', scheduled_for:due, attempt_count:0,
+      payload:{ event:'notebook_due', event_key:key, occurred_at:due, source:'admin_scheduled_plan_test', is_test:true,
+        test:{cycle_id:cycle, sequence, total:3, interval_seconds:120, requested_by:admin.id, recipient_email:email},
+        user:{id:null,email,name:'Pessoa de Teste',phone:null}, plan, notebook,
+        benefit:{id:null,sequence,due_at:due}, evaluation:{id:null,scores,primary_fatigue:fatigue,tied_fatigues:[fatigue]} },
+    }
+  })
+  const inserted = await serviceFetch('automation_webhook_deliveries', { method:'POST',
+    headers:{'Content-Type':'application/json',Prefer:'return=representation'},body:JSON.stringify(deliveries) })
+  if (inserted?.status === 409) {
+    const retry = await rows(existingPath)
+    if (retry.length !== 3 || retry.some((item: Row) => item.payload?.test?.requested_by !== admin.id || item.payload?.user?.email !== email || item.payload?.plan?.id !== plan.id)) {
+      throw new PlanTestError('Não foi possível confirmar o agendamento do ciclo. Confira o histórico antes de tentar novamente.', 409)
+    }
+    return summarize(retry)
+  }
+  if (!inserted?.ok) throw new PlanTestError('Não foi possível agendar o ciclo de teste.', 500)
+  return summarize(await inserted.json())
 }
