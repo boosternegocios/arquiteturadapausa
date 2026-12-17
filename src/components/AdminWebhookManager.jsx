@@ -258,10 +258,10 @@ export const AdminWebhookManager = () => {
             const config = configByType[event.event_type] || getDefaultConfig(event)
             const isSaving = savingType === event.event_type
             return (
-              <div key={event.event_type} className="rounded-2xl border border-slate-100 bg-white p-5 shadow-sm">
-                <div className="flex items-start justify-between gap-4 mb-5">
-                  <div className="flex items-start gap-3">
-                    <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-mint text-[#004b4c]">
+              <div key={event.event_type} className="min-w-0 rounded-2xl border border-slate-100 bg-white p-5 shadow-sm">
+                <div className="mb-5 flex flex-col items-start justify-between gap-3 sm:flex-row sm:gap-4">
+                  <div className="flex min-w-0 items-start gap-3">
+                    <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-mint text-[#004b4c]">
                       <Webhook size={20} />
                     </div>
                     <div>
@@ -269,15 +269,20 @@ export const AdminWebhookManager = () => {
                       <p className="mt-1 text-sm font-medium text-slate-500">{event.description}</p>
                     </div>
                   </div>
-                  <label className="inline-flex items-center gap-2 text-xs font-black uppercase tracking-widest text-slate-500">
-                    <input
-                      type="checkbox"
-                      checked={Boolean(config.is_active)}
-                      onChange={e => updateConfig(event.event_type, { is_active: e.target.checked })}
-                      className="h-4 w-4 accent-brand-pink"
-                    />
-                    Ativo
-                  </label>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-label={`Ativação do webhook ${event.label}`}
+                    aria-checked={Boolean(config.is_active)}
+                    disabled={isSaving}
+                    onClick={() => updateConfig(event.event_type, { is_active: !config.is_active })}
+                    className="inline-flex min-h-11 shrink-0 items-center gap-2 rounded-lg px-1 text-[10px] font-black uppercase tracking-widest focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-pink focus-visible:ring-offset-2 disabled:opacity-60"
+                  >
+                    <span aria-hidden="true" className={`relative h-6 w-11 rounded-full transition-colors motion-reduce:transition-none ${config.is_active ? 'bg-brand-pink' : 'bg-slate-300'}`}>
+                      <span className={`absolute left-0.5 top-0.5 h-5 w-5 rounded-full bg-white shadow-sm transition-transform motion-reduce:transition-none ${config.is_active ? 'translate-x-5' : 'translate-x-0'}`} />
+                    </span>
+                    <span className={config.is_active ? 'text-brand-pink' : 'text-slate-500'}>{config.is_active ? 'Ativo' : 'Inativo'}</span>
+                  </button>
                 </div>
 
                 <div className="space-y-4">
@@ -294,8 +299,8 @@ export const AdminWebhookManager = () => {
                     />
                   </label>
 
-                  <div className="grid grid-cols-[1fr_auto] gap-3">
-                    <label className="block">
+                  <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-3">
+                    <label className="block min-w-0">
                       <span className="mb-2 flex items-center gap-2 text-[10px] font-black uppercase tracking-widest text-slate-400">
                         <Timer size={13} /> Atraso
                       </span>
