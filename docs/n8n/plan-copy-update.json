@@ -1,0 +1,34 @@
+[
+  {
+    "slug": "ciclo-trimestral",
+    "description": "Você sente o peso do cansaço todo santo dia, mas a intenção de pausar sempre perde para a urgência da agenda. Este pacote existe para te ajudar a ampliar seu entendimento quanto a esse ciclo vicioso.",
+    "benefits_text": "Autoavaliação mensal para recalibrar seu diagnóstico\n1 Caderno Temático por mês com conceitos e exercícios adaptados ao principal drenador de energia",
+    "cancellation_policy": "O plano pode ser cancelado a qualquer momento, sem multas, entrando em vigência a partir do mês seguinte. Não há reembolso proporcional para o mês em que o cancelamento foi solicitado.",
+    "cta_label": "Iniciar plano trimestral",
+    "duration_months": "3"
+  },
+  {
+    "slug": "jornada-semestral",
+    "description": "Mudar hábitos que levaram anos para serem formados leva tempo. Se você já tentou resolver tudo de uma vez e voltou para o início, este plano foi desenhado com o tempo de maturação que a mudança de verdade exige.",
+    "benefits_text": "3 autoavaliações completas, a cada 60 dias, com relatórios comparativos\n1 Caderno Temático por mês com conceitos e exercícios adaptados ao principal drenador de energia",
+    "cancellation_policy": "O plano pode ser cancelado a qualquer momento, sem multas, entrando em vigência a partir do mês seguinte. Não há reembolso proporcional para o mês em que o cancelamento foi solicitado.",
+    "cta_label": "Garantir plano semestral",
+    "duration_months": "6"
+  },
+  {
+    "slug": "jornada-anual",
+    "description": "A experiência mais completa da Arquitetura da Pausa: material físico em casa, encontros a cada virada de estação e análise da sua evolução em vídeo no 6º mês.",
+    "benefits_text": "6 autoavaliações para recalibrar o Radar de Vitalidade, uma a cada 60 dias\nKit físico: livro Carreira é Ação dedicado + Workbook Oficial impresso\nVídeo individual de análise dos seus radares no 6º mês, com ajustes para o segundo semestre\n4 Pausas da Estação: encontros trimestrais online ao vivo em grupo\n1 Caderno Temático por mês com conceitos e exercícios adaptados ao principal drenador de energia\nAcesso ao Acervo de Crise desde a compra",
+    "cancellation_policy": "O plano pode ser cancelado a qualquer momento, sem multas, entrando em vigência a partir do mês seguinte. Não há reembolso proporcional para o mês em que o cancelamento foi solicitado.",
+    "cta_label": "Garantir Plano Anual com Kit e Vídeo de Evolução",
+    "duration_months": "12"
+  },
+  {
+    "slug": "ciclo-diamante",
+    "description": "Você já fez o diagnóstico, já testou os micro-hábitos, talvez até já tenha passado por um dos outros ciclos e, mesmo assim, sente que volta para o mesmo padrão após momentos de pressão ou stress. É hora de olhar para seus impulsionadores de fadiga e vitalidade com alguém do seu lado, sessão a sessão.",
+    "benefits_text": "Diagnóstico de abertura completo: Radar de Velocidade + Radar de Vitalidade\n8 sessões individuais online de 50 minutos, mensais, com Carolina Rocha\nConversa de encaixe telefônica de 15 minutos antes da mentoria\nPauta construída junto com você a cada sessão\nRelatório de fechamento de ciclo\nGestão de energia e hábitos: não substitui acompanhamento psicológico ou psiquiátrico",
+    "cancellation_policy": "O Ciclo pode ser cancelado a qualquer momento. No pagamento à vista, o reembolso é proporcional às sessões não realizadas, deduzindo-se o desconto de R$ 400. Sessões já fruídas são recalculadas pelo valor unitário de R$ 550. No parcelado, parcelas vincendas de sessões não efetuadas são canceladas.",
+    "cta_label": "Solicitar uma avaliação inicial",
+    "duration_months": "8"
+  }
+]

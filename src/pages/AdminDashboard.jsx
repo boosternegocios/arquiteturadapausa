@@ -1285,7 +1285,7 @@ export const AdminDashboard = () => {
             </div>
           )}
         </section>
-        <NotebookLibrary />
+        <NotebookLibrary plans={plans} />
       </div>
     </div>
   )

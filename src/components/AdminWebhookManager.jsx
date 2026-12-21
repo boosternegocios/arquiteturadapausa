@@ -9,6 +9,11 @@ const AUTOMATION_EVENT_OPTIONS = [
     description: 'Dispara depois que a pessoa cria a conta no sistema.',
   },
   {
+    event_type: 'user_email_confirmed',
+    label: 'E-mail confirmado',
+    description: 'Dispara após o Supabase confirmar o e-mail da conta. Não confundir com a mensagem que contém o link de ativação.',
+  },
+  {
     event_type: 'fatigue_assessment_started',
     label: 'Autoavaliação iniciada',
     description: 'Dispara quando uma avaliação começa e o crédito é consumido.',
@@ -32,7 +37,7 @@ const AUTOMATION_EVENT_OPTIONS = [
   { event_type: 'notebook_due', label: 'Envio de caderno temático', description: 'Envia ao n8n o caderno selecionado pela trilha do plano.' },
   { event_type: 'radar_recalibration_due', label: 'Convite para refazer o Radar de Vitalidade', description: 'Dispara no intervalo de recalibração configurado no plano.' },
   { event_type: 'kit_fulfillment_due', label: 'Kit físico a enviar', description: 'Organização da entrega do kit físico.' },
-  { event_type: 'individual_session_due', label: 'Sessão individual do ciclo', description: 'Dispara no mês da sessão configurado no plano.' },
+  { event_type: 'individual_session_due', label: 'Análise individual de evolução', description: 'Dispara no mês configurado para a análise individual. No anual atualizado, corresponde ao vídeo do 6º mês.' },
   { event_type: 'group_meeting_due', label: 'Pausa da Estação', description: 'Marco de encontro em grupo do ciclo.' },
   { event_type: 'plan_cycle_ended', label: 'Ciclo encerrado', description: 'Final da duração contratada.' },
   { event_type: 'mentorship_application', label: 'Avaliação inicial da mentoria solicitada', description: 'Inscrição no Ciclo Diamante para análise da equipe.' },

@@ -2,7 +2,7 @@ import { serviceFetch } from './automation-webhooks.ts'
 import { notebookDeliveryAsset } from './notebook-assets.ts'
 
 type Row = Record<string, any>
-const commonEvents = ['user_registered','fatigue_assessment_started','assessment_draft_stale','fatigue_assessment_completed','plan_requested']
+const commonEvents = ['user_registered','user_email_confirmed','fatigue_assessment_started','assessment_draft_stale','fatigue_assessment_completed','plan_requested']
 export function planTestEvents(plan: Row) {
   return [...commonEvents, plan.sale_mode === 'application' ? 'mentorship_application' : 'plan_purchased',
     ...(Number(plan.notebook_count) > 0 ? ['notebook_due'] : []),

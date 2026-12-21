@@ -3,7 +3,7 @@ import { FlaskConical, Send, X } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 
 const common = [
-  ['user_registered','Cadastro realizado'],['fatigue_assessment_started','Autoavaliação iniciada'],
+  ['user_registered','Cadastro realizado'],['user_email_confirmed','E-mail confirmado'],['fatigue_assessment_started','Autoavaliação iniciada'],
   ['assessment_draft_stale','Lembrete de avaliação em rascunho'],['fatigue_assessment_completed','Concluiu e não solicitou plano'],
   ['plan_requested','Solicitação de plano personalizado'],
 ]
@@ -12,7 +12,7 @@ const eventsFor = plan => [...common,
   ...(Number(plan.notebook_count)>0 ? [['notebook_due','Envio de caderno temático']] : []),
   ...(Number(plan.notebook_rules?.recalibration_days)>0 && Number(plan.evaluation_credits)>1 ? [['radar_recalibration_due','Convite para refazer o radar']] : []),
   ...(plan.kit_included ? [['kit_fulfillment_due','Kit físico']] : []),
-  ...(plan.session_month ? [['individual_session_due','Sessão individual']] : []),
+  ...(plan.session_month ? [['individual_session_due','Análise individual de evolução']] : []),
   ...(Number(plan.group_meetings)>0 ? [['group_meeting_due','Pausa da Estação']] : []),
   ...(Number(plan.duration_months)>0 ? [['plan_cycle_ended','Encerramento do ciclo']] : []),
 ]

@@ -2,12 +2,13 @@ import { useEffect, useRef, useState } from 'react'
 import { Check, ExternalLink, FileText, Link2, Pencil, Save, Trash2, Upload, X } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 import { NOTEBOOKS } from '../lib/notebooks'
+import { notebookDeliverySummary } from '../lib/notebookSummary'
 import { NOTEBOOK_ASSET_FIELDS, NOTEBOOK_BUCKET, notebookDownloadUrl, removeNotebookAttachment, saveNotebookPdf, validateNotebookPdf } from '../lib/notebookFiles'
 
 const actionClass = 'inline-flex items-center justify-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-sm font-bold text-primary hover:bg-slate-50 disabled:opacity-50'
 const dangerClass = 'inline-flex items-center justify-center gap-2 rounded-lg border border-red-200 bg-white px-3 py-2.5 text-sm font-bold text-red-700 hover:bg-red-50 disabled:opacity-50'
 
-function NotebookRow({ notebook, asset, onUpdate }) {
+function NotebookRow({ notebook, asset, plans, onUpdate }) {
   const [editor, setEditor] = useState(null)
   const [url, setUrl] = useState('')
   const [file, setFile] = useState(null)
@@ -20,6 +21,7 @@ function NotebookRow({ notebook, asset, onUpdate }) {
   const actionRef = useRef(null)
   const hasPdf = Boolean(asset.storage_path)
   const hasMaterial = hasPdf || Boolean(asset.asset_url)
+  const usage = notebookDeliverySummary(notebook.id, plans)
 
   const edit = (mode) => {
     setEditor(mode); setUrl(asset.asset_url || ''); setFile(null); setMessage(null); setConfirmDelete(false)
@@ -136,6 +138,11 @@ function NotebookRow({ notebook, asset, onUpdate }) {
       </div>
     </div>
     {message && <p role={message.error ? 'alert' : 'status'} className={`mt-3 rounded-lg px-3 py-2 text-sm font-medium ${message.error ? 'bg-red-50 text-red-700' : 'bg-emerald-50 text-emerald-700'}`}>{message.text}</p>}
+    <div className="mt-4 rounded-lg border-l-2 border-mint bg-slate-50 px-4 py-3">
+      <p className="text-xs font-bold uppercase tracking-wide text-primary">Como e quando este caderno é usado</p>
+      {usage.length ? <ul className="mt-2 space-y-2 text-xs leading-relaxed text-slate-600">{usage.map(item=><li key={item.name}><strong className="text-primary">{item.name}:</strong> {item.text}</li>)}</ul>
+        : <p className="mt-2 text-xs leading-relaxed text-slate-600">Não participa da trilha nem do Acervo de Crise dos planos atualmente configurados.</p>}
+    </div>
     {pendingCleanup && <button type="button" onClick={retryCleanup} disabled={busy} className={`mt-2 ${dangerClass}`}>Tentar excluir arquivo</button>}
     {confirmDelete && <div role="group" aria-label={`Confirmar exclusão de ${notebook.title}`} className="mt-4 rounded-xl border border-red-200 bg-red-50 p-4">
       <p className="text-sm font-bold text-red-800">{hasPdf ? 'Excluir o PDF' : 'Excluir o link'} de “{notebook.title}”?</p>
@@ -175,7 +182,7 @@ function NotebookRow({ notebook, asset, onUpdate }) {
   </li>
 }
 
-export const NotebookLibrary = () => {
+export const NotebookLibrary = ({ plans = [] }) => {
   const [assets, setAssets] = useState(null)
   const [loadError, setLoadError] = useState('')
   useEffect(() => {
@@ -190,11 +197,11 @@ export const NotebookLibrary = () => {
   const count = assets ? NOTEBOOKS.filter(n => assets[n.id]?.storage_path || assets[n.id]?.asset_url).length : 0
   return <section className="min-w-0 overflow-hidden rounded-2xl border border-slate-200 bg-white">
     <div className="flex flex-col gap-3 border-b border-slate-200 bg-mint/10 p-5 sm:flex-row sm:items-center sm:justify-between sm:p-6">
-      <div><h3 className="text-xl font-bold text-primary">Acervo de cadernos</h3><p className="mt-1 text-sm text-slate-600">Anexe o PDF na linha do tema correspondente. Cada caderno tem seu próprio arquivo.</p></div>
+      <div><h3 className="text-xl font-bold text-primary">Acervo de cadernos</h3><p className="mt-1 text-sm text-slate-600">Anexe o PDF na linha do tema correspondente. Cada caderno tem seu próprio arquivo.</p><p className="mt-2 max-w-3xl text-xs leading-relaxed text-slate-500">Resumos para novas compras; ciclos existentes mantêm a trilha da compra. Cada caderno é enviado uma vez por ciclo, após a confirmação do anterior pelo n8n. O horário considera o atraso do webhook.</p></div>
       {assets && <span className="shrink-0 self-start rounded-full bg-white px-3 py-2 text-xs font-bold text-primary">{count} de {NOTEBOOKS.length} com material</span>}
     </div>
     {loadError ? <p role="alert" className="m-5 rounded-lg bg-red-50 p-3 text-sm text-red-700">{loadError}</p>
       : !assets ? <p role="status" className="p-6 text-sm text-slate-500">Carregando cadernos...</p>
-        : <ul aria-label="Lista de cadernos" className="divide-y divide-slate-100">{NOTEBOOKS.map(notebook => <NotebookRow key={notebook.id} notebook={notebook} asset={assets[notebook.id] || {id:notebook.id}} onUpdate={data => setAssets(prev => ({...prev,[data.id]:data}))} />)}</ul>}
+        : <ul aria-label="Lista de cadernos" className="divide-y divide-slate-100">{NOTEBOOKS.map(notebook => <NotebookRow key={notebook.id} notebook={notebook} plans={plans} asset={assets[notebook.id] || {id:notebook.id}} onUpdate={data => setAssets(prev => ({...prev,[data.id]:data}))} />)}</ul>}
   </section>
 }

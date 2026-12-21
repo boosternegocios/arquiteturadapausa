@@ -56,7 +56,7 @@ export const PlanEnrollments = ({ userId }) => {
   }, [userId])
   if (error) return <p role="status" className="mb-4 text-sm text-slate-500">{error}</p>
   if (!enrollments.length) return null
-  const labels = { credit: 'Autoavaliação', notebook_due: 'Caderno temático', radar_recalibration_due: 'Convite para refazer o radar', individual_session_due: 'Sessão individual', group_meeting_due: 'Pausa da Estação', kit_fulfillment_due: 'Kit físico' }
+  const labels = { credit: 'Autoavaliação', notebook_due: 'Caderno temático', radar_recalibration_due: 'Convite para refazer o radar', individual_session_due: 'Análise individual de evolução', group_meeting_due: 'Pausa da Estação', kit_fulfillment_due: 'Kit físico' }
   return <div className="mb-6 space-y-3">
     <h4 className="flex items-center gap-2 text-lg font-bold text-primary"><CalendarDays size={20} />Meus ciclos</h4>
     {enrollments.map(e => <article key={e.id} className="min-w-0 rounded-lg border border-primary/20 bg-mint/10 p-4">

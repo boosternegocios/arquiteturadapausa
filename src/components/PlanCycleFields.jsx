@@ -35,7 +35,7 @@ export const PlanCycleFields = ({ form, onChange }) => {
       </label>}
       <NotebookRulesFields form={form} onChange={onChange} />
       <label className="flex items-center gap-2 text-sm text-slate-600"><input type="checkbox" checked={form.kit_included} onChange={e => field('kit_included', e.target.checked)} />Kit físico incluído</label>
-      <label className="block text-sm text-slate-600">Mês da sessão individual
+      <label className="block text-sm text-slate-600">Mês da análise individual (sessão ou vídeo, conforme os benefícios)
         <input className={inputClass} type="number" min="1" max="36" value={form.session_month} onChange={e => field('session_month', e.target.value)} />
       </label>
       {[
