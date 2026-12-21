@@ -58,6 +58,7 @@ export const Profile = () => {
   const [evaluations, setEvaluations] = useState([]);
   const [openEvaluationId, setOpenEvaluationId] = useState(null);
   const [historyLoading, setHistoryLoading] = useState(true);
+  const [historyError, setHistoryError] = useState('');
   const [checkoutLoading, setCheckoutLoading] = useState(false);
   const [checkoutPlanId, setCheckoutPlanId] = useState(null);
   const [startLoading, setStartLoading] = useState(false);
@@ -74,18 +75,26 @@ export const Profile = () => {
 
   const fetchEnergy = useCallback(async () => {
     if (!user) return;
+    let historyLoaded = false;
     try {
       setHistoryLoading(true);
-      await ensureSignupEvaluationCredit();
+      setHistoryError('');
 
-      const { data } = await supabase
+      const { data, error: historyQueryError } = await supabase
         .from('evaluations')
         .select('*')
         .eq('user_id', user.id)
         .order('created_at', { ascending: false })
         .limit(12);
 
+      if (historyQueryError) throw historyQueryError;
       setEvaluations(data || []);
+      historyLoaded = true;
+      setHistoryLoading(false);
+
+      // Credit initialization must not prevent access to existing evaluations.
+      try { await ensureSignupEvaluationCredit(); }
+      catch (error) { console.warn('Não foi possível verificar o crédito de cadastro:', error); }
 
       const { data: creditData, error: creditError } = await supabase
         .from('evaluation_credits')
@@ -148,6 +157,7 @@ export const Profile = () => {
       }
     } catch (e) {
       console.error(e);
+      if (!historyLoaded) setHistoryError('Não foi possível carregar seu histórico. Tente novamente.');
     } finally {
       setHistoryLoading(false);
     }
@@ -735,7 +745,7 @@ export const Profile = () => {
                       </p>
                     </div>
                     <span className="text-xs font-black uppercase tracking-widest text-slate-400">
-                      {evaluations.length} registro{evaluations.length === 1 ? '' : 's'}
+                      {historyLoading || historyError ? '—' : `${evaluations.length} registro${evaluations.length === 1 ? '' : 's'}`}
                     </span>
                   </div>
 
@@ -744,6 +754,11 @@ export const Profile = () => {
                       {[1, 2, 3].map((item) => (
                         <div key={item} className="h-24 rounded-2xl bg-slate-100 animate-pulse" />
                       ))}
+                    </div>
+                  ) : historyError ? (
+                    <div role="alert" className="rounded-2xl border border-red-200 bg-red-50 p-5 text-red-800">
+                      <p className="text-sm font-bold">{historyError}</p>
+                      <button type="button" onClick={fetchEnergy} className="mt-3 rounded-lg bg-primary px-4 py-2.5 text-sm font-bold text-white">Tentar novamente</button>
                     </div>
                   ) : evaluations.length === 0 ? (
                     <div className="rounded-2xl border border-dashed border-slate-200 p-8 text-center">

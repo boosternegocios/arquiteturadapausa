@@ -1,7 +1,8 @@
 /* eslint-disable react-refresh/only-export-components */
-import React, { createContext, useContext, useEffect, useState } from 'react'
+import React, { createContext, useContext, useEffect, useRef, useState } from 'react'
 import { supabase, isSupabaseResponsive } from '../lib/supabase'
 import { PATHS } from '../lib/journey'
+import { createAdminAccessChecker } from '../lib/adminAccess'
 
 const AuthContext = createContext({})
 
@@ -9,34 +10,18 @@ export const AuthProvider = ({ children }) => {
   const [user, setUser] = useState(null)
   const [session, setSession] = useState(null)
   const [loading, setLoading] = useState(true)
-  const [isAdmin, setIsAdmin] = useState(false)
+  const [adminAccess, setAdminAccess] = useState({ userId: null, status: 'checking' })
+  const adminCheckRef = useRef(null)
+  const adminMatchesUser = adminAccess.userId === user?.id
+  const isAdmin = Boolean(user && adminMatchesUser && adminAccess.status === 'allowed')
+  const adminLoading = Boolean(user && (!adminMatchesUser || adminAccess.status === 'checking'))
+  const adminError = Boolean(user && adminMatchesUser && adminAccess.status === 'error')
 
   useEffect(() => {
-    const checkAdmin = async (currentUser) => {
-      if (!currentUser) {
-        setIsAdmin(false)
-        return
-      }
-      try {
-        const { data, error } = await supabase
-          .from('admins')
-          .select('*')
-          .eq('email', currentUser.email)
-          .maybeSingle()
-        
-        if (error) {
-          console.error("Erro ao verificar admin:", error)
-          setIsAdmin(false)
-        } else if (data) {
-          setIsAdmin(true)
-        } else {
-          setIsAdmin(false)
-        }
-      } catch (err) {
-        console.error("Exceção ao verificar admin:", err)
-        setIsAdmin(false)
-      }
-    }
+    const adminCheck = createAdminAccessChecker(email => supabase
+      .from('admins').select('email').eq('email', email).maybeSingle(), setAdminAccess)
+    adminCheckRef.current = adminCheck
+    const checkAdmin = currentUser => adminCheck.check(currentUser)
 
     let isMounted = true
 
@@ -77,7 +62,7 @@ export const AuthProvider = ({ children }) => {
         if (prev?.id === newUser?.id) return prev  // same user, keep stable reference
         return newUser
       })
-      if (_event === 'SIGNED_IN' || _event === 'SIGNED_OUT' || _event === 'USER_UPDATED') {
+      if (_event === 'INITIAL_SESSION' || _event === 'SIGNED_IN' || _event === 'SIGNED_OUT' || _event === 'USER_UPDATED') {
         // Deferido para fora do callback (exigência do Supabase para evitar deadlock)
         setTimeout(() => {
           if (isMounted) checkAdmin(session?.user ?? null)
@@ -89,6 +74,7 @@ export const AuthProvider = ({ children }) => {
 
     return () => {
       isMounted = false
+      adminCheck.dispose()
       clearTimeout(timeoutId)
       subscription?.unsubscribe()
     }
@@ -146,7 +132,10 @@ export const AuthProvider = ({ children }) => {
     user,
     session,
     loading,
-    isAdmin
+    isAdmin,
+    adminLoading,
+    adminError,
+    retryAdminCheck: () => adminCheckRef.current?.check(user)
   }
 
   return (

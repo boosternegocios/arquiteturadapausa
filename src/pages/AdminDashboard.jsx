@@ -160,7 +160,7 @@ const planRequestMatchesEvaluation = (event, evaluationId) => {
 }
 
 export const AdminDashboard = () => {
-  const { isAdmin } = useAuth()
+  const { isAdmin, adminLoading, adminError, retryAdminCheck } = useAuth()
   const navigate = useNavigate()
   
   const [usersList, setUsersList] = useState([])
@@ -194,10 +194,10 @@ export const AdminDashboard = () => {
   }, [adminView, planMessage])
 
   useEffect(() => {
-    if (isAdmin === false) {
+    if (!adminLoading && !adminError && isAdmin === false) {
       navigate(PATHS.home)
     }
-  }, [isAdmin, navigate])
+  }, [isAdmin, adminLoading, adminError, navigate])
 
   useEffect(() => {
     const fetchData = async () => {
@@ -1290,7 +1290,20 @@ export const AdminDashboard = () => {
     </div>
   )
 
-  if (loading) {
+  if (adminError) {
+    return <div className="min-h-screen bg-background-light flex flex-col lg:flex-row">
+      <Sidebar />
+      <main className="flex-1 p-6 lg:p-12">
+        <div role="alert" className="rounded-2xl border border-red-200 bg-red-50 p-6 text-red-800">
+          <h2 className="text-xl font-bold">Não foi possível verificar seu acesso ao painel</h2>
+          <p className="mt-2 text-sm">Tente novamente para carregar sua permissão de administração.</p>
+          <button type="button" onClick={retryAdminCheck} className="mt-4 rounded-lg bg-primary px-4 py-2.5 text-sm font-bold text-white">Tentar novamente</button>
+        </div>
+      </main>
+    </div>
+  }
+
+  if (loading || adminLoading) {
     return (
       <div className="flex flex-col lg:flex-row lg:h-[100dvh] lg:overflow-hidden bg-background-light items-center justify-center w-full">
         <Sidebar />
