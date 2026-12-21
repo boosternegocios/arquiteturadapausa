@@ -16,14 +16,16 @@ As demais mensagens já existentes mantêm seu propósito com o novo layout. A d
 
 ## Banco e confirmação
 
-Aplicar `supabase/migrations/20261221010000_email_journey_and_plan_copy.sql` **após publicar o renderizador no n8n**. A migração:
+Atualização aplicada em produção em 21/12/2026: workflow do n8n publicado e envio com PDF confirmado para o destinatário de teste autorizado. A migração `supabase/migrations/20261221010000_email_journey_and_plan_copy.sql` foi aplicada **após publicar o renderizador no n8n**. Ela:
 
 - Atualiza as descrições, benefícios e políticas do catálogo, sem alterar preços, parcelas ou snapshots das compras existentes.
 - Troca no catálogo a sessão do 6º mês do anual por vídeo de evolução e a mentoria do Diamante por sessões mensais.
 - Cria `user_email_confirmed` a partir da confirmação real do Supabase Auth, com chave única por usuário e sem enviar mensagens retroativas.
 - Reaproveita a URL do antigo cadastro e desativa o aviso genérico antigo apenas se ambos usam o mesmo fluxo de e-mail.
 
-Colar o conteúdo de `supabase-confirmacao.html` em **Supabase → Authentication → Email templates → Confirm signup**. A entrega dessa confirmação depende do remetente/SMTP ou hook de e-mail configurado no Auth; a credencial Gmail do n8n não é automaticamente uma configuração de SMTP do Supabase. Não alterar a exigência de confirmação de conta só para trocar o layout.
+O assunto e o HTML de confirmação também foram publicados via `supabase config push`, a partir de `auth.email.template.confirmation` em `supabase/config.toml`. O SMTP já existente do Auth foi preservado, assim como a exigência de confirmação, os redirecionamentos e as demais configurações. A confirmação de conta é enviada pelo Auth; os e-mails da jornada continuam usando Gmail Booster no n8n. A credencial Gmail do n8n não é automaticamente uma configuração de SMTP do Supabase.
+
+O Caderno de Boas-Vindas continua sem envio ativo: o arquivo ainda não foi fornecido. Os resumos no Acervo de cadernos são calculados a partir das regras atuais dos planos. Compras anteriores mantêm o snapshot da trilha e das condições da contratação.
 
 ## Aparência e compatibilidade
 

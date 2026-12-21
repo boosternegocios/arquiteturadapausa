@@ -10,3 +10,7 @@ verify_jwt = false
 
 [functions.test-plan-webhook]
 verify_jwt = true
+
+[auth.email.template.confirmation]
+subject = "Confirme seu e-mail — Arquitetura da Pausa"
+content_path = "./docs/n8n/supabase-confirmacao.html"
